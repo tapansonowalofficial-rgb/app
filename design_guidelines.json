@@ -1,0 +1,109 @@
+{
+  "theme": "LIGHT",
+  "archetype": "1 (Organic & Earthy)",
+  "design_philosophy": "Privacy-first, trustworthy, and approachable. Avoiding cold clinical blue and harsh whites. Using grounding earthy tones to reduce anxiety. High density for dashboard, generous breathing room for marketing.",
+  "typography": {
+    "fonts": {
+      "heading": "Outfit",
+      "body": "Figtree",
+      "mono": "IBM Plex Mono"
+    },
+    "scale": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tighter leading-none font-medium",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight leading-none",
+      "h3": "text-xl sm:text-2xl tracking-tight",
+      "h4": "text-lg font-medium",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm",
+      "labels": "text-xs uppercase tracking-[0.2em] font-semibold"
+    },
+    "instructions": "Never use Inter for headings. Keep hierarchy gap within 2 Tailwind steps. Use tracking-tight on all headings."
+  },
+  "colors": {
+    "primitive": {
+      "bone_white": "#F9F8F6",
+      "charcoal": "#2C3330",
+      "forest_green": "#1E3F33",
+      "warm_sand": "#E8E1D9",
+      "pale_sage": "#D4E0D9",
+      "terracotta": "#C87967"
+    },
+    "tailwind_vars": {
+      "background": "40 14% 97%",
+      "foreground": "154 7% 18%",
+      "primary": "158 35% 18%",
+      "primary-foreground": "0 0% 100%",
+      "secondary": "32 23% 88%",
+      "secondary-foreground": "158 35% 18%",
+      "muted": "145 15% 85%",
+      "muted-foreground": "154 7% 40%",
+      "accent": "145 15% 85%",
+      "accent-foreground": "158 35% 18%",
+      "border": "32 23% 88%",
+      "destructive": "11 47% 59%",
+      "destructive-foreground": "0 0% 100%",
+      "card": "0 0% 100%",
+      "card-foreground": "154 7% 18%",
+      "radius": "0.5rem"
+    },
+    "instructions": "Do not use generic SaaS blue. Ensure minimum 4.5:1 contrast for normal text. Use terracotta for destructive actions, not pure red. Hover states must have explicitly higher contrast, e.g., hover:bg-primary/90."
+  },
+  "layout_and_spacing": {
+    "marketing": {
+      "grid": "Bento Grid (Mode A) - grid-cols-1 md:grid-cols-8 lg:grid-cols-12 with gap-8 to gap-12",
+      "spacing": "Generous spacing. p-12, p-16, p-24 for sections. High asymmetry.",
+      "hero_overlay": "Gradient overlay bg-gradient-to-r from-background/90 via-background/60 to-transparent. Never flat black blanket."
+    },
+    "dashboard": {
+      "grid": "Control Room Grid (Mode B) - grid-cols-1 md:grid-cols-3 lg:grid-cols-4 with gap-4 or gap-6",
+      "spacing": "Dense, compact. Use p-4 to p-6 inside cards. Use h-full on children to stretch.",
+      "surfaces": "Flat Solid surfaces. NO glassmorphism for clinical/health data to prevent refraction. Max 8px border-radius."
+    }
+  },
+  "components": {
+    "buttons": "Rounded-md. Flat color, no shadows. Hover lifts slightly (-translate-y-px).",
+    "cards": "bg-card border border-border/60. No shadows by default. Hover adds shadow-sm.",
+    "navigation": "Sticky, solid background bg-background/95 backdrop-blur-none. Distinct bottom border border-b border-border.",
+    "inputs": "Shadcn defaults but border-border/80 focus:ring-primary focus:ring-1 focus:border-primary.",
+    "medical_records_vault": "Flat list or dense table (Shadcn Table). Use hover:bg-muted/50 for rows.",
+    "ai_assistant": "Floating or side-panel bento chat layout. Use pale_sage for AI message bubbles, primary for user."
+  },
+  "motion_and_interaction": {
+    "hover": "Transition transform 0.2s ease, background-color 0.2s ease. Explicit text color on hover.",
+    "focus": "focus:outline-none focus:ring-2 focus:ring-primary/50",
+    "entrance": "Staggered fade-up for dashboard metrics and vault lists.",
+    "accessibility": "Respect prefers-reduced-motion. Add aria-hidden to decorative SVGs."
+  },
+  "icons_and_assets": {
+    "library": "lucide-react",
+    "style": "Clean, stroke-width: 1.5, use primary or muted-foreground based on active state."
+  },
+  "media_urls": {
+    "hero_marketing": {
+      "url": "https://images.unsplash.com/photo-1639979511572-ff346bc5b3b7?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2OTV8MHwxfHNlYXJjaHwzfHxmYW1pbHklMjBoZWFsdGglMjBpbmRpYXxlbnwwfHx8fDE3ODE0MTcxODF8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Indian family sitting together outdoors. Use for the main marketing landing page to convey trust, family, and health in India."
+    },
+    "doctor_patient_trust": {
+      "url": "https://images.unsplash.com/photo-1612349316228-5942a9b489c2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODd8MHwxfHNlYXJjaHwzfHxpbmRpYW4lMjBkb2N0b3IlMjBwYXRpZW50fGVufDB8fHx8MTc4MTQxNzE4MXww&ixlib=rb-4.1.0&q=85",
+      "description": "Professional Indian doctor in white coat. Use for AI Health Assistant or Appointments section to build institutional trust."
+    },
+    "doctor_female": {
+      "url": "https://images.unsplash.com/photo-1659353888906-adb3e0041693?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODd8MHwxfHNlYXJjaHwyfHxpbmRpYW4lMjBkb2N0b3IlMjBwYXRpZW50fGVufDB8fHx8MTc4MTQxNzE4MXww&ixlib=rb-4.1.0&q=85",
+      "description": "Female doctor in white coat. Good for alternate pages or appointment booking list avatars."
+    }
+  },
+  "testing": {
+    "data_attributes": "All interactive and key informational elements MUST include a data-testid attribute (e.g., data-testid='login-submit-button', data-testid='vault-upload-btn')."
+  },
+  "instructions_to_main_agent": [
+    "Install lucide-react if not present.",
+    "Update tailwind.config.js with the provided hsl CSS variables.",
+    "Implement the landing page using raw HTML/Tailwind with generous padding and asymmetrical Bento Grid (Mode A).",
+    "Implement the dashboard using Shadcn UI components, applying the dense 'Control Room' grid (Mode B).",
+    "Ensure the Multilingual switcher is clearly visible in the sticky top nav.",
+    "DO NOT use generic blue for primary colors. Strictly use the forest green and warm sand palette provided.",
+    "Use data-testid attributes on ALL buttons, links, inputs, and major sections.",
+    "Do not use glassmorphism (backdrop-blur) for health data surfaces. Use flat solid backgrounds.",
+    "Ensure typography strictness: Outfit for headings, Figtree for body. Maintain proper Tailwind heading scales."
+  ]
+}
