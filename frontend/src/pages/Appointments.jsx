@@ -6,21 +6,25 @@ import { CalendarPlus, Trash2, CheckCircle2, Calendar as CalIcon } from "lucide-
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import { Skeleton } from "@/components/Skeleton";
+import { useMember } from "@/context/MemberContext";
 
 export default function Appointments() {
   const { lang } = useAuth();
   const t = getT(lang);
+  const { active } = useMember();
   const [items, setItems] = useState(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ doctor_name: "", specialty: "", hospital: "", date_time: "", reason: "", status: "scheduled" });
 
-  const load = useCallback(() => api.get("/appointments").then((r) => setItems(r.data)), []);
+  const load = useCallback(() => api.get("/appointments", { params: { member_id: active === "self" ? "self" : active } }).then((r) => setItems(r.data)), [active]);
   useEffect(() => { load(); }, [load]);
 
   const submit = async (e) => {
     e.preventDefault();
     try {
-      await api.post("/appointments", { ...form, date_time: new Date(form.date_time).toISOString() });
+      const payload = { ...form, date_time: new Date(form.date_time).toISOString() };
+      if (active && active !== "self") payload.member_id = active;
+      await api.post("/appointments", payload);
       setOpen(false);
       setForm({ doctor_name: "", specialty: "", hospital: "", date_time: "", reason: "", status: "scheduled" });
       toast.success("Appointment added");

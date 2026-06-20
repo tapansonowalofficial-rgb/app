@@ -4,9 +4,10 @@ import { useAuth } from "@/context/AuthContext";
 import { getT, LANGUAGES } from "@/i18n";
 import { Toaster } from "sonner";
 import {
-  LayoutDashboard, FileLock2, Bot, Calendar, ShieldAlert, User, LogOut, Menu, X, Bell, Sparkles, History, Users
+  LayoutDashboard, FileLock2, Bot, Calendar, ShieldAlert, User, LogOut, Menu, X, Bell, Sparkles, History, Users, Stethoscope
 } from "lucide-react";
 import NotificationCenter from "@/components/NotificationCenter";
+import MemberSwitcher from "@/components/MemberSwitcher";
 
 export default function AppShell({ children }) {
   const { user, logout, lang, changeLang } = useAuth();
@@ -23,6 +24,7 @@ export default function AppShell({ children }) {
     { to: "/app/assistant", label: t.assistant, icon: Bot, tid: "nav-assistant" },
     { to: "/app/appointments", label: t.appointments, icon: Calendar, tid: "nav-appointments" },
     { to: "/app/timeline", label: "Timeline", icon: History, tid: "nav-timeline" },
+    { to: "/app/consents", label: "Doctor access", icon: Stethoscope, tid: "nav-consents" },
     { to: "/app/emergency", label: t.emergency, icon: ShieldAlert, tid: "nav-emergency" },
   ];
 
@@ -85,6 +87,7 @@ export default function AppShell({ children }) {
             Powered by GPT-5.2 · Multilingual
           </div>
           <div className="ml-auto flex items-center gap-2">
+            <MemberSwitcher />
             <button onClick={() => setNotifOpen(true)} data-testid="header-notifications" className="relative p-2 rounded-full hover:bg-white/5 transition">
               <Bell className="h-5 w-5 text-white/75" />
               <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-400 pulse-dot" />

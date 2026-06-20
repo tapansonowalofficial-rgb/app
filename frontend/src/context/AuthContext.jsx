@@ -25,8 +25,8 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const signup = async (full_name, email, password) => {
-    const { data } = await api.post("/auth/signup", { full_name, email, password, language: lang });
+  const signup = async (full_name, email, password, role = "patient") => {
+    const { data } = await api.post("/auth/signup", { full_name, email, password, language: lang, role });
     localStorage.setItem("hid_token", data.token);
     setUser(data.user);
     return data.user;

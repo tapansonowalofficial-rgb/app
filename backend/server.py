@@ -50,6 +50,34 @@ class SignupReq(BaseModel):
     password: str
     full_name: str
     language: Optional[str] = "en"
+    role: Optional[str] = "patient"  # patient | doctor
+
+
+class DoctorProfileReq(BaseModel):
+    specialty: Optional[str] = ""
+    license_no: Optional[str] = ""
+    hospital: Optional[str] = ""
+    phone: Optional[str] = ""
+    bio: Optional[str] = ""
+
+
+class ConsentRequestReq(BaseModel):
+    # exactly one of share_id / patient_email must be provided
+    share_id: Optional[str] = None
+    patient_email: Optional[EmailStr] = None
+    purpose: Optional[str] = ""
+
+
+class ConsentRespondReq(BaseModel):
+    approve: bool
+
+
+class PrescriptionReq(BaseModel):
+    patient_user_id: str
+    medications: List[str]
+    diagnosis: Optional[str] = ""
+    advice: Optional[str] = ""
+    follow_up: Optional[str] = ""
 
 
 class LoginReq(BaseModel):
@@ -84,6 +112,7 @@ class AppointmentReq(BaseModel):
     reason: Optional[str] = ""
     notes: Optional[str] = ""
     status: Optional[str] = "scheduled"  # scheduled/completed/cancelled
+    member_id: Optional[str] = None
 
 
 class ChatReq(BaseModel):
@@ -173,40 +202,39 @@ async def signup(req: SignupReq):
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
     user_id = str(uuid.uuid4())
+    role = req.role if req.role in ("patient", "doctor") else "patient"
     user = {
         "id": user_id,
         "email": req.email.lower(),
         "full_name": req.full_name,
         "password_hash": hash_password(req.password),
         "language": req.language or "en",
+        "role": role,
         "created_at": utcnow_iso(),
     }
     await db.users.insert_one(user)
-    # init empty profile
-    await db.profiles.insert_one({
-        "user_id": user_id,
-        "full_name": req.full_name,
-        "date_of_birth": "",
-        "gender": "",
-        "blood_group": "",
-        "height_cm": None,
-        "weight_kg": None,
-        "phone": "",
-        "address": "",
-        "allergies": [],
-        "conditions": [],
-        "medications": [],
-        "emergency_contact_name": "",
-        "emergency_contact_phone": "",
-        "emergency_contact_relation": "",
-        "organ_donor": False,
-        "notes": "",
-        "updated_at": utcnow_iso(),
-    })
+    if role == "patient":
+        # init empty profile
+        await db.profiles.insert_one({
+            "user_id": user_id,
+            "full_name": req.full_name,
+            "date_of_birth": "", "gender": "", "blood_group": "",
+            "height_cm": None, "weight_kg": None, "phone": "", "address": "",
+            "allergies": [], "conditions": [], "medications": [],
+            "emergency_contact_name": "", "emergency_contact_phone": "", "emergency_contact_relation": "",
+            "organ_donor": False, "notes": "",
+            "updated_at": utcnow_iso(),
+        })
+    else:
+        await db.doctors.insert_one({
+            "user_id": user_id, "specialty": "", "license_no": "",
+            "hospital": "", "phone": "", "bio": "",
+            "created_at": utcnow_iso(),
+        })
     token = make_token(user_id, req.email.lower())
     return {
         "token": token,
-        "user": {"id": user_id, "email": req.email.lower(), "full_name": req.full_name, "language": req.language},
+        "user": {"id": user_id, "email": req.email.lower(), "full_name": req.full_name, "language": req.language, "role": role},
     }
 
 
@@ -223,6 +251,7 @@ async def login(req: LoginReq):
             "email": user["email"],
             "full_name": user.get("full_name", ""),
             "language": user.get("language", "en"),
+            "role": user.get("role", "patient"),
         },
     }
 
@@ -261,6 +290,7 @@ async def upload_record(
     category: str = Form("other"),  # lab_report, prescription, imaging, other
     notes: str = Form(""),
     record_date: str = Form(""),
+    member_id: Optional[str] = Form(None),
     file: UploadFile = File(...),
     user=Depends(get_current_user),
 ):
@@ -269,9 +299,15 @@ async def upload_record(
         raise HTTPException(status_code=400, detail="File too large (max 10MB)")
     b64 = base64.b64encode(raw).decode("utf-8")
     rec_id = str(uuid.uuid4())
+    # Validate member_id belongs to current user
+    if member_id:
+        owned = await db.family_members.find_one({"id": member_id, "owner_id": user["id"]})
+        if not owned:
+            raise HTTPException(status_code=400, detail="Invalid member_id")
     doc = {
         "id": rec_id,
         "user_id": user["id"],
+        "member_id": member_id,
         "title": title,
         "category": category,
         "notes": notes,
@@ -287,10 +323,14 @@ async def upload_record(
 
 
 @api_router.get("/records")
-async def list_records(user=Depends(get_current_user), category: Optional[str] = None, q: Optional[str] = None):
+async def list_records(user=Depends(get_current_user), category: Optional[str] = None, q: Optional[str] = None, member_id: Optional[str] = None):
     query = {"user_id": user["id"]}
     if category and category != "all":
         query["category"] = category
+    if member_id == "self":
+        query["member_id"] = None
+    elif member_id:
+        query["member_id"] = member_id
     cursor = db.records.find(query, {"_id": 0, "data_b64": 0}).sort("created_at", -1)
     items = await cursor.to_list(500)
     if q:
@@ -321,8 +361,13 @@ async def delete_record(rec_id: str, user=Depends(get_current_user)):
 
 # Appointments
 @api_router.get("/appointments")
-async def list_appointments(user=Depends(get_current_user)):
-    items = await db.appointments.find({"user_id": user["id"]}, {"_id": 0}).sort("date_time", 1).to_list(500)
+async def list_appointments(user=Depends(get_current_user), member_id: Optional[str] = None):
+    query = {"user_id": user["id"]}
+    if member_id == "self":
+        query["member_id"] = None
+    elif member_id:
+        query["member_id"] = member_id
+    items = await db.appointments.find(query, {"_id": 0}).sort("date_time", 1).to_list(500)
     return items
 
 
@@ -671,7 +716,11 @@ async def request_password_reset(req: RequestResetReq) -> dict:
     reset_url = f"{base}/reset?token={token}" if base else f"/reset?token={token}"
     # TODO: wire SendGrid / Resend here. For now, log + return URL so the link can be delivered manually.
     logger.info(f"[password-reset] {req.email} -> {reset_url}")
-    return {"ok": True, "reset_url": reset_url, "expires_at": expires}
+    dev_mode = os.environ.get("DEV_MODE", "").lower() == "true"
+    response = {"ok": True, "expires_at": expires}
+    if dev_mode:
+        response["reset_url"] = reset_url
+    return response
 
 
 @api_router.post("/auth/reset-password")
@@ -693,6 +742,178 @@ async def reset_password(req: ResetPasswordReq) -> dict:
     )
     await db.password_resets.update_one({"token": req.token}, {"$set": {"used": True}})
     return {"ok": True}
+
+
+# ───────── Doctor portal & Consents ─────────
+def _require_role(user: dict, role: str):
+    if user.get("role") != role:
+        raise HTTPException(status_code=403, detail=f"{role.title()} access only")
+
+
+@api_router.get("/doctor/profile")
+async def get_doctor_profile(user=Depends(get_current_user)) -> dict:
+    _require_role(user, "doctor")
+    d = await db.doctors.find_one({"user_id": user["id"]}, {"_id": 0}) or {}
+    return {**d, "full_name": user.get("full_name", ""), "email": user.get("email", "")}
+
+
+@api_router.put("/doctor/profile")
+async def update_doctor_profile(payload: DoctorProfileReq, user=Depends(get_current_user)) -> dict:
+    _require_role(user, "doctor")
+    data = payload.model_dump()
+    data["updated_at"] = utcnow_iso()
+    await db.doctors.update_one(
+        {"user_id": user["id"]},
+        {"$set": data, "$setOnInsert": {"user_id": user["id"]}},
+        upsert=True,
+    )
+    d = await db.doctors.find_one({"user_id": user["id"]}, {"_id": 0})
+    return d
+
+
+@api_router.post("/consent/request")
+async def request_consent(payload: ConsentRequestReq, user=Depends(get_current_user)) -> dict:
+    _require_role(user, "doctor")
+    patient = None
+    if payload.share_id:
+        patient = await db.users.find_one({"emergency_share_id": payload.share_id})
+    elif payload.patient_email:
+        patient = await db.users.find_one({
+            "email": payload.patient_email.lower(),
+            "$or": [{"role": "patient"}, {"role": {"$exists": False}}],
+        })
+    if not patient:
+        raise HTTPException(status_code=404, detail="Patient not found")
+    if patient["id"] == user["id"]:
+        raise HTTPException(status_code=400, detail="Cannot request access to yourself")
+    # Reuse existing non-revoked consent if any
+    existing = await db.consents.find_one({
+        "doctor_user_id": user["id"], "patient_user_id": patient["id"], "status": {"$in": ["pending", "approved"]}
+    })
+    if existing:
+        existing.pop("_id", None)
+        return existing
+    doc = {
+        "id": str(uuid.uuid4()),
+        "doctor_user_id": user["id"],
+        "doctor_name": user.get("full_name", ""),
+        "patient_user_id": patient["id"],
+        "patient_name": patient.get("full_name", ""),
+        "patient_email": patient.get("email", ""),
+        "purpose": payload.purpose or "",
+        "status": "pending",
+        "requested_at": utcnow_iso(),
+        "approved_at": None,
+        "revoked_at": None,
+    }
+    await db.consents.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/consent/incoming")
+async def list_incoming_consents(user=Depends(get_current_user)) -> List[dict]:
+    """Patient-side: list consent requests addressed to me."""
+    cursor = db.consents.find({"patient_user_id": user["id"]}, {"_id": 0}).sort("requested_at", -1)
+    return await cursor.to_list(100)
+
+
+@api_router.post("/consent/{consent_id}/respond")
+async def respond_consent(consent_id: str, payload: ConsentRespondReq, user=Depends(get_current_user)) -> dict:
+    c = await db.consents.find_one({"id": consent_id, "patient_user_id": user["id"]})
+    if not c:
+        raise HTTPException(status_code=404, detail="Consent not found")
+    if c["status"] != "pending":
+        raise HTTPException(status_code=400, detail="Already responded")
+    update = {"status": "approved" if payload.approve else "rejected", "approved_at": utcnow_iso()}
+    await db.consents.update_one({"id": consent_id}, {"$set": update})
+    c.update(update); c.pop("_id", None)
+    return c
+
+
+@api_router.post("/consent/{consent_id}/revoke")
+async def revoke_consent(consent_id: str, user=Depends(get_current_user)) -> dict:
+    c = await db.consents.find_one({"id": consent_id})
+    if not c or user["id"] not in (c.get("doctor_user_id"), c.get("patient_user_id")):
+        raise HTTPException(status_code=404, detail="Consent not found")
+    await db.consents.update_one({"id": consent_id}, {"$set": {"status": "revoked", "revoked_at": utcnow_iso()}})
+    return {"ok": True}
+
+
+async def _ensure_consent(doctor_user_id: str, patient_user_id: str) -> dict:
+    c = await db.consents.find_one({
+        "doctor_user_id": doctor_user_id, "patient_user_id": patient_user_id, "status": "approved"
+    })
+    if not c:
+        raise HTTPException(status_code=403, detail="No approved consent for this patient")
+    return c
+
+
+@api_router.get("/doctor/patients")
+async def list_doctor_patients(user=Depends(get_current_user)) -> List[dict]:
+    _require_role(user, "doctor")
+    cursor = db.consents.find(
+        {"doctor_user_id": user["id"], "status": {"$in": ["pending", "approved"]}}, {"_id": 0}
+    ).sort("requested_at", -1)
+    return await cursor.to_list(200)
+
+
+@api_router.get("/doctor/patient/{patient_user_id}")
+async def doctor_view_patient(patient_user_id: str, user=Depends(get_current_user)) -> dict:
+    _require_role(user, "doctor")
+    await _ensure_consent(user["id"], patient_user_id)
+    patient = await db.users.find_one({"id": patient_user_id}, {"_id": 0, "password_hash": 0})
+    profile = await db.profiles.find_one({"user_id": patient_user_id}, {"_id": 0}) or {}
+    records = await db.records.find({"user_id": patient_user_id}, {"_id": 0, "data_b64": 0}).sort("created_at", -1).to_list(200)
+    appointments = await db.appointments.find({"user_id": patient_user_id}, {"_id": 0}).sort("date_time", -1).to_list(100)
+    return {
+        "patient": {"id": patient["id"], "full_name": patient.get("full_name", ""), "email": patient.get("email", "")},
+        "profile": profile,
+        "records": records,
+        "appointments": appointments,
+    }
+
+
+@api_router.post("/doctor/prescriptions")
+async def create_prescription(payload: PrescriptionReq, user=Depends(get_current_user)) -> dict:
+    _require_role(user, "doctor")
+    await _ensure_consent(user["id"], payload.patient_user_id)
+    rec_id = str(uuid.uuid4())
+    rx_text = "\n".join([
+        f"Diagnosis: {payload.diagnosis or '—'}",
+        "Medications:",
+        *[f"  • {m}" for m in payload.medications],
+        f"Advice: {payload.advice or '—'}",
+        f"Follow-up: {payload.follow_up or '—'}",
+        f"Issued by Dr. {user.get('full_name', '')}",
+    ])
+    b64 = base64.b64encode(rx_text.encode("utf-8")).decode("utf-8")
+    doc = {
+        "id": rec_id,
+        "user_id": payload.patient_user_id,
+        "member_id": None,
+        "title": f"e-Prescription by Dr. {user.get('full_name', '')}",
+        "category": "prescription",
+        "notes": payload.diagnosis or "",
+        "record_date": utcnow_iso(),
+        "filename": f"e-rx-{rec_id[:8]}.txt",
+        "content_type": "text/plain",
+        "size": len(rx_text.encode("utf-8")),
+        "data_b64": b64,
+        "issued_by_doctor_id": user["id"],
+        "issued_by_doctor_name": user.get("full_name", ""),
+        "created_at": utcnow_iso(),
+    }
+    await db.records.insert_one(doc)
+    return {k: v for k, v in doc.items() if k not in ("data_b64", "_id")}
+
+
+@api_router.get("/doctor/prescriptions")
+async def list_my_prescriptions(user=Depends(get_current_user)) -> List[dict]:
+    """Doctor sees prescriptions they've issued."""
+    _require_role(user, "doctor")
+    cursor = db.records.find({"issued_by_doctor_id": user["id"]}, {"_id": 0, "data_b64": 0}).sort("created_at", -1)
+    return await cursor.to_list(200)
 
 
 app.include_router(api_router)

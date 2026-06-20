@@ -6,7 +6,7 @@ import { ArrowLeft, Fingerprint, ShieldCheck, Sparkles } from "lucide-react";
 import FxBackground from "@/components/FxBackground";
 import { toast } from "sonner";
 
-export default function AuthPage({ mode = "login" }) {
+export default function AuthPage({ mode = "login", role }) {
   const { lang, login, signup } = useAuth();
   const t = getT(lang);
   const nav = useNavigate();
@@ -22,9 +22,11 @@ export default function AuthPage({ mode = "login" }) {
     e.preventDefault();
     setErr(""); setLoading(true);
     try {
-      if (isSignup) { await signup(name, email, password); toast.success("Welcome to Health-ID"); }
-      else { await login(email, password); toast.success("Signed in"); }
-      nav(loc.state?.from || "/app");
+      let u;
+      if (isSignup) { u = await signup(name, email, password, role || "patient"); toast.success("Welcome to Health-ID"); }
+      else { u = await login(email, password); toast.success("Signed in"); }
+      const dest = u.role === "doctor" ? "/doctor" : (loc.state?.from || "/app");
+      nav(dest);
     } catch (e) {
       setErr(e?.response?.data?.detail || "Something went wrong");
     } finally { setLoading(false); }
@@ -67,7 +69,7 @@ export default function AuthPage({ mode = "login" }) {
             <div>
               <div className="label-tag">Health-ID</div>
               <h1 className="font-display text-3xl tracking-tight mt-1.5">
-                {isSignup ? "Create your account" : "Welcome back"}
+                {role === "doctor" ? "Doctor signup" : (isSignup ? "Create your account" : "Welcome back")}
               </h1>
               <p className="text-sm text-white/55 mt-1">{isSignup ? "It takes under a minute." : "Sign in to your health identity."}</p>
             </div>
@@ -88,6 +90,11 @@ export default function AuthPage({ mode = "login" }) {
                 <>New here? <Link to="/signup" className="text-emerald-300 hover:text-emerald-200" data-testid="auth-to-signup">{t.signUp}</Link></>
               )}
             </div>
+            {!isSignup && (
+              <div className="text-xs text-white/45 text-center">
+                Are you a clinician? <Link to="/doctor-signup" className="text-emerald-300 hover:text-emerald-200" data-testid="auth-doctor-link">Sign up as doctor</Link>
+              </div>
+            )}
           </form>
         </div>
       </div>

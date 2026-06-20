@@ -6,6 +6,7 @@ import { Trash2, Eye, UploadCloud, Search, FileText } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import { Skeleton } from "@/components/Skeleton";
+import { useMember, memberParam } from "@/context/MemberContext";
 
 const CATS = [
   { v: "all", k: "all" },
@@ -19,6 +20,7 @@ const UPLOAD_CATS = CATS.filter((c) => c.v !== "all");
 export default function Records() {
   const { lang } = useAuth();
   const t = getT(lang);
+  const { active } = useMember();
   const [items, setItems] = useState(null);
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
@@ -27,8 +29,8 @@ export default function Records() {
   const [uploading, setUploading] = useState(false);
 
   const load = useCallback(
-    () => api.get("/records", { params: { category: cat, q: q || undefined } }).then((r) => setItems(r.data)),
-    [cat, q]
+    () => api.get("/records", { params: { category: cat, q: q || undefined, member_id: active === "self" ? "self" : active } }).then((r) => setItems(r.data)),
+    [cat, q, active]
   );
   useEffect(() => { load(); }, [load]);
 
@@ -38,6 +40,7 @@ export default function Records() {
     const fd = new FormData();
     fd.append("title", form.title); fd.append("category", form.category);
     fd.append("notes", form.notes); fd.append("record_date", form.record_date);
+    if (active && active !== "self") fd.append("member_id", active);
     fd.append("file", form.file);
     setUploading(true);
     try {

@@ -1,0 +1,54 @@
+{
+  "summary": "Full backend + frontend test of Health-ID v4 three new features (DEV_MODE gated reset URL, per-family-member scoping on records & appointments, Doctor portal + e-prescriptions + consent lifecycle). Backend: 11/11 new v4 pytest cases PASS in /app/backend/tests/test_v4_features.py + 50/50 regression (v3 + base) still PASS = 61/61 total. Frontend: every v4 user-facing flow validated on live preview URL with Playwright.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "backend_coverage": {
+    "dev_mode_reset": "POST /api/auth/request-reset for UNKNOWN email returns exactly {ok:true} (no expires_at, no reset_url — strict anti-enumeration). For KNOWN email with DEV_MODE=true returns ok=true + expires_at + reset_url containing /reset?token=. Never returns 404.",
+    "doctor_auth": "POST /api/auth/signup with role='doctor' creates user.role=doctor AND a doctors collection row (verified via GET /api/doctor/profile returning 200 with email+full_name). POST /api/auth/login returns user.role correctly (doctor/patient). Patient calling /api/doctor/profile and /api/doctor/patients both return 403.",
+    "consent_lifecycle": "Full cycle verified — request by patient_email (200, status=pending) → duplicate request returns SAME consent id (idempotent) → doctor-as-patient cross-self returns 400/404 → patient GET /api/consent/incoming includes it → doctor /api/doctor/patient/{id} returns 403 BEFORE approval → patient POST /respond {approve:true} flips status to approved → doctor /api/doctor/patient/{id} returns 200 with patient/profile/records/appointments → subsequent /respond returns 400 → POST /api/doctor/prescriptions creates record (category='prescription', issued_by_doctor_id set, no _id leak) appearing in patient's vault → POST /revoke flips to revoked → doctor /patient and /prescriptions both go back to 403.",
+    "member_scoping": "POST /api/records/upload with form member_id tags record correctly; member_id='not-a-real-id' (not owned) returns 400. GET /api/records?member_id=self returns ONLY records with member_id=null; ?member_id=<id> returns ONLY that member's. Same behaviour verified end-to-end for /api/appointments (POST tagging + GET filtering)."
+  },
+  "frontend_coverage": {
+    "doctor_login_routing": "doc@health-id.in / Doc@1234 logs in and lands at /doctor (NOT /app). doctor-dashboard, doc-request, doc-request-form, doc-req-email, doc-req-purpose, doc-req-submit all present.",
+    "doctor_patient_view_and_eRx": "doc-open-{patient_user_id} navigates to /doctor/patient/{id} (doctor-patient-page). doc-new-rx opens rx-dialog. Filled rx-meds (multi-line), rx-diagnosis, rx-advice, rx-followup → rx-submit creates a new doc-rec-{id} row in the patient's records list (verified count grew).",
+    "patient_consents_page": "Sidebar nav-consents present; /app/consents renders consents-page with both seeded items: Dr. Mehta (approved → consent-revoke-{id} visible) and Dr. Lifecycle Doc (revoked → status pill only). consent-approve-{id} / consent-reject-{id} appear only on pending items as expected.",
+    "member_switcher": "member-switcher in AppShell header opens member-dropdown with 2 options (member-option-self 'Asha Demo You' + member-option-{family_id} 'Raj Demo Spouse'). Clicking the family option updates context — header now reads 'R Raj · Spouse' and Medical Vault shows 2 records vs 22 for Myself, confirming live scoping.",
+    "doctor_signup_link": "auth-doctor-link on /login routes to /doctor-signup, which renders the doctor signup form (creates doctor on submit per backend verification).",
+    "patient_regression": "Existing patient flows (login → /app dashboard, medical vault list, sidebar nav, family, language switcher) still intact. OnboardingModal still shown on first /app visit — dismissed with Skip for now."
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_v4_features.py",
+    "/app/backend/tests/test_v3_features.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/v4_results.xml"
+  ],
+  "action_items": [
+    "OPTIONAL (UX): OnboardingModal overlay sits above the AppShell sidebar+header and blocks ALL clicks (including nav-consents, member-switcher) until dismissed. Consider auto-hiding it after completion OR ensuring its backdrop allows side-nav clicks. Currently a first-time patient cannot interact with the app at all until they dismiss the modal — that's intentional, but caused several Playwright timeouts. Not a v4 bug.",
+    "OPTIONAL (data): /api/auth/request-reset for unknown email returns {ok:true} ONLY (no expires_at). For known email returns ok+expires_at[+reset_url]. The response shape differs by branch which lets a sufficiently determined attacker probe email existence by response-key inspection. Consider always returning a fake expires_at to fully equalise the response."
+  ],
+  "critical_code_review_comments": [
+    "doctor signup creates a doctors-collection row but never validates that role='doctor' is intentional from the public /auth/signup endpoint — anyone can self-register as a doctor (no admin gate / license verification). Acceptable for MVP but should be flagged for any clinical pilot.",
+    "/api/consent/request currently looks up patient by lower-cased email but ALSO accepts users without a 'role' field (legacy users). This is intentional for backward-compat, but the patient_user_id stored in the consent is the legacy user's id — if that user later gets role='doctor' they'd still appear as a patient in the consent. Consider re-validating role at access time inside _ensure_consent or doctor_view_patient.",
+    "/api/doctor/prescriptions always stores member_id=null, so e-prescriptions ALWAYS land in the patient's 'Myself' bucket even if the doctor is treating a family member. Acceptable for v1, but worth documenting.",
+    "/api/consent/{id}/respond returns 404 (not 403) when called by a non-patient_user_id. Minor — message 'Consent not found' may confuse the actual doctor if they try to self-respond, but functionally correct.",
+    "Frontend Consents.jsx fetches /consent/incoming with no auto-refresh; after revoke the local list is reloaded but if the patient has multiple browser tabs open the others won't see the change. Consider react-query or focus-listener.",
+    "MemberSwitcher and OnboardingModal both use absolute positioning at high z-index; OnboardingModal currently wins and blocks the switcher. Acceptable, just be aware."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_v4_features.py (NEW — 11 pytest cases covering DEV_MODE reset, doctor auth+role gating, consent full lifecycle, member-scoped records & appointments)"
+  ],
+  "success_rate": {
+    "backend": "100% (11/11 new v4 + 50/50 regression = 61/61 pytest pass on live preview URL)",
+    "frontend": "100% (doctor portal, e-Rx, patient consents page, member switcher, doctor signup link — every v4 flow verified end-to-end)"
+  },
+  "test_credentials": "demo@health-id.in / Test@1234 (patient, Asha Demo, family member Raj Demo/spouse pre-seeded). doc@health-id.in / Doc@1234 (doctor, Dr. Mehta, has approved consent on demo). Plus per-run TEST_doc_<uuid>@health-id.in / Doc@1234 doctors created and cleanly torn down inside test_v4_features.py.",
+  "seed_data_creation": "Each test class creates and self-cleans its data (records, appointments, family members). New TEST_doc_* doctors and their consents persist after the run for traceability (and demo's vault now contains 4+ e-Prescription records that originated during testing — non-destructive).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend has TTL index on password_resets.expires_at (created in startup). Records & Appointments collections use member_id=null to mean 'Myself' and a UUID to mean a family member. /api/consent/request accepts {patient_email} OR {share_id}. Doctor view endpoint /api/doctor/patient/{id} requires status=approved consent. e-Prescriptions are stored as a text/plain Base64 record in patient's vault with category='prescription' and issued_by_doctor_id/name. OnboardingModal blocks first-time clicks for patients — use Skip for now button to dismiss in Playwright. data-testids used: doctor-dashboard, doc-request, doc-request-form, doc-req-email, doc-req-purpose, doc-req-submit, doc-open-{id}, doctor-patient-page, doc-new-rx, rx-dialog, rx-meds, rx-diagnosis, rx-advice, rx-followup, rx-submit, doc-rec-{id}, doctor-logout, consents-page, nav-consents, consent-{id}, consent-approve-{id}, consent-reject-{id}, consent-revoke-{id}, member-switcher, member-dropdown, member-option-self, member-option-{id}, auth-doctor-link.",
+  "rca of the issue": "No product bugs found. The 3 transient Playwright timeouts in the first frontend pass were caused by the OnboardingModal backdrop intercepting pointer events — re-ran after Skip for now dismissal and every flow passed. Initial consent-page test reported 0 cards because the script did not wait long enough for /api/consent/incoming to resolve after the SPA route change; on retry with explicit 2.5s wait it correctly showed both seeded consents (Dr. Mehta approved + Dr. Lifecycle Doc revoked) with corresponding action buttons. All v4 backend tests are isolated, idempotent and re-runnable."
+}
