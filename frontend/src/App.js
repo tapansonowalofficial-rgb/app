@@ -13,6 +13,10 @@ import Assistant from "@/pages/Assistant";
 import Appointments from "@/pages/Appointments";
 import Emergency from "@/pages/Emergency";
 import Timeline from "@/pages/Timeline";
+import Family from "@/pages/Family";
+import ForgotPassword from "@/pages/ForgotPassword";
+import ResetPassword from "@/pages/ResetPassword";
+import PublicEmergency from "@/pages/PublicEmergency";
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
@@ -29,6 +33,9 @@ export default function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
+          <Route path="/forgot" element={<ForgotPassword />} />
+          <Route path="/reset" element={<ResetPassword />} />
+          <Route path="/e/:shareId" element={<PublicEmergency />} />
           <Route path="/app" element={<Protected><Dashboard /></Protected>} />
           <Route path="/app/profile" element={<Protected><Profile /></Protected>} />
           <Route path="/app/records" element={<Protected><Records /></Protected>} />
@@ -36,6 +43,7 @@ export default function App() {
           <Route path="/app/appointments" element={<Protected><Appointments /></Protected>} />
           <Route path="/app/emergency" element={<Protected><Emergency /></Protected>} />
           <Route path="/app/timeline" element={<Protected><Timeline /></Protected>} />
+          <Route path="/app/family" element={<Protected><Family /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

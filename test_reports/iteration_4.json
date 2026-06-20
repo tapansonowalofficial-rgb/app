@@ -1,0 +1,53 @@
+{
+  "summary": "Full backend + frontend test of Health-ID v3 (4 new features: i18n 7 languages, Family multi-profile, Public QR Emergency share, Password Reset flow). Backend: 25/25 new pytest cases PASS in /app/backend/tests/test_v3_features.py + 25/25 existing tests in backend_test.py still PASS = 50/50 total. Frontend: all 4 v3 UI flows verified end-to-end via Playwright on real preview URL.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "backend_coverage": {
+    "family_members": "POST/GET/PUT/DELETE all work. owner_id scoping verified: User B receives 404 on PUT/DELETE of User A's member and User B's list excludes A's record. Unauthenticated requests 403. _id never leaked.",
+    "emergency_share": "POST creates share_id (token_urlsafe 16 chars). GET returns current share_id. POST again rotates — new id works, old returns 404. DELETE revokes (subsequent GET returns null, public endpoint 404). All 3 endpoints require auth.",
+    "public_emergency": "GET /api/public/emergency/{share_id} works with NO Authorization header. Returns ONLY emergency fields (full_name, blood_group, allergies, conditions, medications, emergency_contact_*, organ_donor, height/weight/dob/gender). EXPLICITLY verified absence of: password_hash, email, user_id, id, _id, records. Returns 404 for invalid id and for share-ids shorter than 8 chars.",
+    "password_reset": "POST /api/auth/request-reset returns {ok:true} for unknown email WITHOUT leaking reset_url (anti-enumeration verified). For existing user returns ok=true + reset_url + expires_at. POST /api/auth/reset-password: <6 char pw -> 400; valid token + valid pw -> 200; old password no longer works; new password logs in successfully; token reuse -> 400; garbage token -> 400."
+  },
+  "frontend_coverage": {
+    "forgot_password": "auth-forgot-link present on /login, navigates to /forgot. /forgot form submits, forgot-dev-link appears with /reset?token=... href clickable.",
+    "reset_password": "/reset?token=invalid shows error. /reset?token={valid} (fresh signup user) -> reset-submit -> reset-success appears -> auto-redirect to /login confirmed.",
+    "family": "nav-family visible in sidebar. /app/family renders. family-add opens family-form. Filled fm-name/fm-relation(SELECT)/fm-blood(SELECT) -> fm-save creates fm-card-{id}. fm-edit-{id} reopens form. fm-del-{id} (with confirm) removes the card.",
+    "emergency_share": "emg-share-create opens share-dialog. share-url contains /e/{id}. 2 QR images rendered (qrserver.com). share-copy, share-rotate, share-revoke all present.",
+    "public_emergency": "Visited /e/{share_id} WITHOUT login (cookies + localStorage cleared) — public-emg-card renders with blood group / allergies / ICE contact. public-emg-call href='tel:9876543210'. /e/garbage-id-bad shows public-emg-error.",
+    "i18n": "lang switching verified for Tamil (டாஷ்போர்டு), Bengali (ড্যাশবোর্ড), Telugu (డాష్‌బోర్డ్), Marathi (डॅशबोर्ड). hid_lang localStorage key picked up on reload, dashboard label translated correctly for each. English fallback NOT triggered.",
+    "logout_regression": "logout-btn clears hid_token and lands on / (landing-getstarted visible). No regression vs iteration_3 fix."
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_v3_features.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/v3_results.xml"
+  ],
+  "action_items": [
+    "OPTIONAL doc nit: auth pages live at /login and /signup (NOT /auth). Update review-request narrative if cleaner; not a bug.",
+    "OPTIONAL UX: ForgotPassword shows the dev reset URL inline (clickable forgot-dev-link). Before production launch, gate this with an env flag (DEV_MODE=true) so SendGrid send doesn't accidentally leave the URL in API response."
+  ],
+  "critical_code_review_comments": [
+    "server.py logger is defined AFTER request_password_reset() uses it (logger appears at line 706, function at line 670). Currently it accidentally works because logging.basicConfig+getLogger run at module import before any HTTP request. Move logger setup above the route handlers to be defensive.",
+    "_frontend_url() falls back to CORS_ORIGINS[0] when FRONTEND_URL is unset — in production with CORS_ORIGINS='*' it returns '' and the reset_url becomes '/reset?token=...' (relative). Frontend would still resolve it, but logs/SendGrid emails would be broken. Consider failing fast if FRONTEND_URL missing.",
+    "public_emergency() exposes height_cm and weight_kg in addition to truly emergency-relevant fields. These may be considered PII for an anonymous QR. Consider adding an opt-in toggle to include them.",
+    "password_resets collection has no TTL index — expired/used tokens accumulate forever. Add `db.password_resets.create_index('expires_at', expireAfterSeconds=0)` or a periodic cleanup.",
+    "FamilyMemberReq.full_name is the only required field; relation defaults to empty string. Adding a minimal Pydantic validator (e.g. enum for relation, ISO date format for date_of_birth) would prevent garbage data."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_v3_features.py (NEW — 25 pytest cases for v3 endpoints)"
+  ],
+  "success_rate": {
+    "backend": "100% (25/25 new v3 + 25/25 regression = 50/50 pytest pass)",
+    "frontend": "100% (every v3 user-facing flow tested end-to-end on the live preview URL passes)"
+  },
+  "test_credentials": "demo@health-id.in / Test@1234. Second user auto-created during run as test_v3_<uuid>@health-id.in / Test@1234 (then password rotated to NewPass@2026 by the reset test).",
+  "seed_data_creation": "Each test creates and cleans its own data: TEST_FM family members are POSTed then DELETEd within a single test class. Emergency share rotates and revokes itself. test_v3_<uuid> users persist but are isolated (UUID-suffixed emails).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Auth pages are at /login and /signup (NOT /auth — that path 404s and redirects to landing). LocalStorage keys: hid_token (JWT), hid_lang (i18n code). Demo user has emergency_contact_phone=9876543210, so public-emg-call -> tel:9876543210 is the expected tel link. Public emergency endpoint correctly excludes password_hash/email/user_id and returns 404 for revoked/rotated share-ids. Password reset returns reset_url in response body in dev mode (DEV ONLY — must be gated before prod). All 50 pytest backend tests green. Existing data-testid gaps from iteration_3 (vitals-ring, health-score, emg-widget, med-widget, tl-item-*) still apply but were not in scope for v3.",
+  "rca of the issue": "No critical issues. The two transient Playwright failures during the first pass (nav-family wait_for_url race and logout screenshot timing) were re-tested in isolation and both PASSED — they were test-script timing artefacts, not product bugs. Family navigation works via both sidebar click and direct URL; logout correctly clears hid_token and redirects to / where landing-getstarted is visible."
+}

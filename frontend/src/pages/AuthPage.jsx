@@ -79,6 +79,9 @@ export default function AuthPage({ mode = "login" }) {
               {loading ? "…" : (isSignup ? t.signUp : t.signIn)}
             </button>
             <div className="text-sm text-white/55 text-center">
+              <Link to="/forgot" className="text-emerald-300 hover:text-emerald-200" data-testid="auth-forgot-link">{t.forgotPassword}</Link>
+            </div>
+            <div className="text-sm text-white/55 text-center">
               {isSignup ? (
                 <>Already have an account? <Link to="/login" className="text-emerald-300 hover:text-emerald-200" data-testid="auth-to-login">{t.signIn}</Link></>
               ) : (

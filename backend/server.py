@@ -7,6 +7,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 import base64
+import secrets
 import uuid
 import jwt as pyjwt
 import bcrypt
@@ -87,6 +88,30 @@ class ChatReq(BaseModel):
     message: str
     language: Optional[str] = "en"
     context: Optional[str] = ""  # e.g. report text
+
+
+class FamilyMemberReq(BaseModel):
+    full_name: str
+    relation: Optional[str] = ""   # Self / Spouse / Parent / Child / Sibling / Other
+    date_of_birth: Optional[str] = ""
+    gender: Optional[str] = ""
+    blood_group: Optional[str] = ""
+    phone: Optional[str] = ""
+    allergies: Optional[List[str]] = []
+    conditions: Optional[List[str]] = []
+    medications: Optional[List[str]] = []
+    emergency_contact_name: Optional[str] = ""
+    emergency_contact_phone: Optional[str] = ""
+    notes: Optional[str] = ""
+
+
+class RequestResetReq(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordReq(BaseModel):
+    token: str
+    new_password: str
 
 
 # --------- Helpers ---------
@@ -513,6 +538,158 @@ async def timeline(user=Depends(get_current_user), limit: int = 30) -> List[dict
         })
     out.sort(key=lambda x: x.get("at") or "", reverse=True)
     return out[:limit]
+
+
+# ───────── Family Members ─────────
+def _family_doc_to_response(d: dict) -> dict:
+    d.pop("_id", None)
+    return d
+
+
+@api_router.get("/family/members")
+async def list_family_members(user=Depends(get_current_user)) -> List[dict]:
+    cursor = db.family_members.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", 1)
+    return await cursor.to_list(50)
+
+
+@api_router.post("/family/members")
+async def create_family_member(payload: FamilyMemberReq, user=Depends(get_current_user)) -> dict:
+    doc = payload.model_dump()
+    doc.update({
+        "id": str(uuid.uuid4()),
+        "owner_id": user["id"],
+        "created_at": utcnow_iso(),
+        "updated_at": utcnow_iso(),
+    })
+    await db.family_members.insert_one(doc)
+    return _family_doc_to_response(doc)
+
+
+@api_router.put("/family/members/{member_id}")
+async def update_family_member(member_id: str, payload: FamilyMemberReq, user=Depends(get_current_user)) -> dict:
+    update = payload.model_dump()
+    update["updated_at"] = utcnow_iso()
+    res = await db.family_members.update_one(
+        {"id": member_id, "owner_id": user["id"]}, {"$set": update}
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Member not found")
+    doc = await db.family_members.find_one({"id": member_id}, {"_id": 0})
+    return doc
+
+
+@api_router.delete("/family/members/{member_id}")
+async def delete_family_member(member_id: str, user=Depends(get_current_user)) -> dict:
+    res = await db.family_members.delete_one({"id": member_id, "owner_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Member not found")
+    return {"ok": True}
+
+
+# ───────── Emergency Share (public QR card) ─────────
+def _new_share_id() -> str:
+    return secrets.token_urlsafe(12)
+
+
+@api_router.get("/emergency/share")
+async def get_emergency_share(user=Depends(get_current_user)) -> dict:
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0})
+    return {"share_id": u.get("emergency_share_id")} if u else {"share_id": None}
+
+
+@api_router.post("/emergency/share")
+async def create_or_rotate_emergency_share(user=Depends(get_current_user)) -> dict:
+    share_id = _new_share_id()
+    await db.users.update_one({"id": user["id"]}, {"$set": {"emergency_share_id": share_id}})
+    return {"share_id": share_id}
+
+
+@api_router.delete("/emergency/share")
+async def revoke_emergency_share(user=Depends(get_current_user)) -> dict:
+    await db.users.update_one({"id": user["id"]}, {"$unset": {"emergency_share_id": ""}})
+    return {"ok": True}
+
+
+@api_router.get("/public/emergency/{share_id}")
+async def public_emergency(share_id: str) -> dict:
+    """Read-only emergency profile by share_id. No authentication required."""
+    if not share_id or len(share_id) < 8:
+        raise HTTPException(status_code=404, detail="Not found")
+    u = await db.users.find_one({"emergency_share_id": share_id}, {"_id": 0, "password_hash": 0})
+    if not u:
+        raise HTTPException(status_code=404, detail="Not found or revoked")
+    p = await db.profiles.find_one({"user_id": u["id"]}, {"_id": 0}) or {}
+    # Return ONLY emergency-relevant fields
+    return {
+        "full_name": p.get("full_name") or u.get("full_name", ""),
+        "blood_group": p.get("blood_group", ""),
+        "date_of_birth": p.get("date_of_birth", ""),
+        "gender": p.get("gender", ""),
+        "height_cm": p.get("height_cm"),
+        "weight_kg": p.get("weight_kg"),
+        "allergies": p.get("allergies", []),
+        "conditions": p.get("conditions", []),
+        "medications": p.get("medications", []),
+        "organ_donor": p.get("organ_donor", False),
+        "emergency_contact_name": p.get("emergency_contact_name", ""),
+        "emergency_contact_phone": p.get("emergency_contact_phone", ""),
+        "emergency_contact_relation": p.get("emergency_contact_relation", ""),
+    }
+
+
+# ───────── Password Reset (dev mode: returns reset_url) ─────────
+def _frontend_url() -> str:
+    """Front-end base URL to embed in reset links. Read from env, fall back to CORS_ORIGINS first entry."""
+    fe = os.environ.get("FRONTEND_URL")
+    if fe:
+        return fe.rstrip("/")
+    cors = os.environ.get("CORS_ORIGINS", "*").split(",")
+    first = next((c.strip() for c in cors if c.strip() and c.strip() != "*"), "")
+    return first.rstrip("/") if first else ""
+
+
+@api_router.post("/auth/request-reset")
+async def request_password_reset(req: RequestResetReq) -> dict:
+    """Always returns ok=True (to avoid email enumeration). If the email exists, a token is created."""
+    user = await db.users.find_one({"email": req.email.lower()})
+    if not user:
+        return {"ok": True}
+    token = secrets.token_urlsafe(24)
+    expires = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    await db.password_resets.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "token": token,
+        "expires_at": expires,
+        "used": False,
+        "created_at": utcnow_iso(),
+    })
+    base = _frontend_url()
+    reset_url = f"{base}/reset?token={token}" if base else f"/reset?token={token}"
+    # TODO: wire SendGrid / Resend here. For now, log + return URL so the link can be delivered manually.
+    logger.info(f"[password-reset] {req.email} -> {reset_url}")
+    return {"ok": True, "reset_url": reset_url, "expires_at": expires}
+
+
+@api_router.post("/auth/reset-password")
+async def reset_password(req: ResetPasswordReq) -> dict:
+    if len(req.new_password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    rec = await db.password_resets.find_one({"token": req.token, "used": False})
+    if not rec:
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+    try:
+        expires = datetime.fromisoformat(rec["expires_at"])
+        if expires < datetime.now(timezone.utc):
+            raise HTTPException(status_code=400, detail="Token expired")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid token")
+    await db.users.update_one(
+        {"id": rec["user_id"]},
+        {"$set": {"password_hash": hash_password(req.new_password)}},
+    )
+    await db.password_resets.update_one({"token": req.token}, {"$set": {"used": True}})
+    return {"ok": True}
 
 
 app.include_router(api_router)
