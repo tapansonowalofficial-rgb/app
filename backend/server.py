@@ -36,6 +36,9 @@ app = FastAPI(title="Health-ID API")
 api_router = APIRouter(prefix="/api")
 security = HTTPBearer()
 
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
 
 # --------- Models ---------
 def utcnow_iso():
@@ -702,8 +705,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+
+@app.on_event("startup")
+async def _ensure_indexes():
+    # TTL index on password_resets — expired tokens vanish automatically
+    try:
+        await db.password_resets.create_index("expires_at", expireAfterSeconds=0)
+    except Exception as e:  # pragma: no cover - non-fatal
+        logger.warning(f"Index creation skipped: {e}")
 
 
 @app.on_event("shutdown")

@@ -1,78 +1,58 @@
 # Health-ID — PRD
 
 ## Problem Statement
-Build Health-ID, India's privacy-first AI-assisted Digital Health Identity platform. v2 (Jun 2026) ships a premium command-center dashboard experience matching the visual quality of a national-launch healthcare startup.
+India's privacy-first AI-assisted Digital Health Identity platform. v3 (Jun 2026) adds family multi-profile, public QR emergency sharing, password reset and full 7-language UI.
 
 ## Tech Stack
-- Frontend: React 19 + CRACO + Tailwind + Sonner + lucide-react. Sora / Manrope / JetBrains Mono fonts.
+- Frontend: React 19 + CRACO + Tailwind + Sonner + lucide-react. Sora / Manrope / JetBrains Mono.
 - Backend: FastAPI + Motor (async MongoDB)
-- Auth: JWT email/password (bcrypt)
+- Auth: JWT email/password (bcrypt) + token-based password reset
 - AI: OpenAI GPT-5.2 via `emergentintegrations` (Universal Emergent LLM Key)
 - File storage: Base64 in MongoDB (10MB cap)
+- QR: external `api.qrserver.com` (no-deps)
 
-## Implemented
+## Roadmap
 
-### v1 (initial MVP)
-JWT auth, Health Profile editor, Medical Records Vault (upload/list/view/delete), AI Health Assistant (GPT-5.2 multi-turn, multilingual), Appointments CRUD, Emergency Profile, Multilingual UI, Dashboard stats. 22/22 backend tests.
+### v1 (MVP) — done
+JWT auth, Health Profile, Records Vault, AI Assistant, Appointments, Emergency Profile, EN+HI UI, Dashboard.
 
-### v1.5 (premium dark UI)
-10-section futuristic dark landing page, glassmorphism, animated orbs, 3D Health-ID card with tilt, Sonner toasts, NotificationCenter, dark-themed interior pages.
+### v1.5 (premium dark UI) — done
+Glassmorphism landing (10 sections), 3D Health-ID card, sonner toasts, NotificationCenter, dark theme.
 
-### v2 (command-center dashboard) — current
-- New `/api/timeline` endpoint merging records / appointments / AI sessions
-- New `/app/timeline` page (full Health Timeline)
-- Dashboard redesign:
-  - Hero strip with greeting, security pills, primary CTAs
-  - **Animated VitalsRing** (3 concentric gradient SVG rings showing profile completeness, record activity, AI engagement)
-  - Advanced quick-action cards
-  - **AI Health Brain** widget with pulsing orb
-  - **Health Timeline** preview with vertical connector
-  - **Emergency Widget** (red-glow, blood group, allergy chips, ICE one-tap call)
-  - **Medication Widget** (cyan-glow, meds list with reminder times)
-  - **Next Visit** card
-- **OnboardingModal** (3-step welcome on first login, localStorage `hid_onboarded_v1`)
-- **Skeleton** loading states for Records & Appointments lists
-- **EmptyState** illustrated components replacing "no items" text
-- Accessibility: visible emerald focus rings on all interactive elements, ARIA labels, `prefers-reduced-motion` honored
-- Sidebar adds Timeline nav item
+### v2 (command-center dashboard) — done
+Animated VitalsRing, AI Health Brain, Health Timeline, Emergency Widget, Medication Widget, Onboarding modal, Skeletons, EmptyStates, a11y focus rings, `/api/timeline` endpoint.
 
-### Code quality pass
-- `ai_chat()` refactored into 4 helpers + type hints
-- `useCallback` for Records/Appointments `load` (fixed real stale-closure bug)
-- Stable IDs as React keys where data has them
-- All Python + JS lint clean
+### v3 (current) — done
+1. **Multilingual UI** — full string tables for EN, HI, BN, AS, TA, TE, MR. UI switches dashboard label correctly in every language.
+2. **Family multi-profile** — `family_members` CRUD scoped to `owner_id`. New `/app/family` page with avatar cards, chips, ICE call links.
+3. **Public QR Emergency Card** — token-based share id, `POST/GET/DELETE /api/emergency/share`, `GET /api/public/emergency/{share_id}` (no auth, returns only emergency-relevant fields, never password_hash/email). Share dialog with rotate / revoke / copy / QR image, public `/e/:shareId` page.
+4. **Password reset** — `POST /api/auth/request-reset` (anti-enumeration: always 200; reset_url returned in dev mode JSON), `POST /api/auth/reset-password` (bcrypt rehash, token marked used, TTL index on `password_resets`). Frontend `/forgot` and `/reset?token=…` pages. Forgot link on AuthPage.
 
-## Design system
-- Dark navy/black gradient (#05070f)
-- Emerald + cyan + electric-blue accents
-- Glass panels (backdrop-blur 18-22px)
-- Premium type: Sora (display) + Manrope (body) + JetBrains Mono
-- Floating animations, pulse-dot indicators, micro-tilt 3D card
-- All shadows use emerald-tinted glow for cohesion
+### Code-quality hygiene (this iteration)
+- `logger` initialized at module top
+- MongoDB TTL index on `password_resets.expires_at` so expired tokens auto-vanish
+- `UPLOAD_CATS` hoisted to module scope (no per-render filter)
+- Stable string keys on Skeleton loops
 
-## User Personas
-- Indian individuals/families managing personal health records (Hindi/English/regional)
-- Caregivers handling elderly dependents
-- First responders / ER reading the Emergency QR profile
+## Test results — iteration_4
+- Backend: **50/50** pytest passing (25 new v3 tests + 25 prior). Owner scoping, anti-enumeration, public-endpoint PII filtering, token reuse rejection, password-rotate flow all verified.
+- Frontend: every v3 flow passes end-to-end on the live preview URL. Language switcher verified in Tamil / Bengali / Telugu / Marathi. Logout regression: green.
 
 ## Prioritized Backlog
-- P1: Family multi-profile (one account → up to 4 dependents)
-- P1: Public scannable QR Emergency card (read-only no-login URL)
-- P1: Full string tables for Bengali/Tamil/Telugu/Marathi/Assamese
-- P1: Email verification + password reset
-- P2: Doctor portal, e-prescriptions (v2 roadmap)
-- P2: ABDM / ABHA, wearable sync, AI preventive insights (v3)
-- P2: Move file storage to GridFS/Cloudinary for >10MB files
+- P1: Wire SendGrid or Resend for actual reset email (10-line addition; current dev mode returns URL in body — must gate before prod with `DEV_MODE=true`)
+- P1: Per-family-member records vault & AI scope
+- P2: Doctor portal, e-prescriptions
+- P2: ABDM / ABHA integration, wearable sync, AI preventive insights
+- P2: Move file storage from base64-in-Mongo to GridFS / Cloudinary
 - P2: Streaming AI responses (SSE)
 - P2: React + TypeScript + Vite migration
 
-## Deployment (Vercel + www.health-id.in)
+## Deployment to www.health-id.in
 1. `yarn build` in `/app/frontend`
-2. Vercel: framework = Create React App (CRACO handled)
-3. Vercel env: `REACT_APP_BACKEND_URL=https://<your-api-host>` (FastAPI hosts separately)
-4. Backend env: `MONGO_URL`, `DB_NAME`, `JWT_SECRET`, `EMERGENT_LLM_KEY`, `CORS_ORIGINS=https://www.health-id.in,https://health-id.in`
-5. Vercel → Settings → Domains → add `www.health-id.in` and `health-id.in`
-6. GoDaddy DNS: `A @ 76.76.21.21` · `CNAME www cname.vercel-dns.com`
+2. Vercel: framework Create React App (CRACO auto), env `REACT_APP_BACKEND_URL=https://<api host>`
+3. Backend (Render / Fly / Railway): env `MONGO_URL`, `DB_NAME`, `JWT_SECRET`, `EMERGENT_LLM_KEY`, `FRONTEND_URL=https://www.health-id.in`, `CORS_ORIGINS=https://www.health-id.in,https://health-id.in`
+4. Vercel → Settings → Domains → add `www.health-id.in` and `health-id.in`
+5. GoDaddy DNS: `A @ 76.76.21.21` · `CNAME www cname.vercel-dns.com`
 
 ## Test Credentials
-demo@health-id.in / Test@1234 — see `/app/memory/test_credentials.md`
+demo@health-id.in / Test@1234 — see `/app/memory/test_credentials.md`.
