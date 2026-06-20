@@ -698,10 +698,12 @@ def _frontend_url() -> str:
 
 @api_router.post("/auth/request-reset")
 async def request_password_reset(req: RequestResetReq) -> dict:
-    """Always returns ok=True (to avoid email enumeration). If the email exists, a token is created."""
+    """Anti-enumeration: always returns {ok, expires_at}. With DEV_MODE adds reset_url when the email exists."""
+    fake_expires = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
     user = await db.users.find_one({"email": req.email.lower()})
+    dev_mode = os.environ.get("DEV_MODE", "").lower() == "true"
     if not user:
-        return {"ok": True}
+        return {"ok": True, "expires_at": fake_expires}
     token = secrets.token_urlsafe(24)
     expires = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
     await db.password_resets.insert_one({
@@ -714,9 +716,7 @@ async def request_password_reset(req: RequestResetReq) -> dict:
     })
     base = _frontend_url()
     reset_url = f"{base}/reset?token={token}" if base else f"/reset?token={token}"
-    # TODO: wire SendGrid / Resend here. For now, log + return URL so the link can be delivered manually.
     logger.info(f"[password-reset] {req.email} -> {reset_url}")
-    dev_mode = os.environ.get("DEV_MODE", "").lower() == "true"
     response = {"ok": True, "expires_at": expires}
     if dev_mode:
         response["reset_url"] = reset_url
@@ -827,7 +827,8 @@ async def respond_consent(consent_id: str, payload: ConsentRespondReq, user=Depe
         raise HTTPException(status_code=400, detail="Already responded")
     update = {"status": "approved" if payload.approve else "rejected", "approved_at": utcnow_iso()}
     await db.consents.update_one({"id": consent_id}, {"$set": update})
-    c.update(update); c.pop("_id", None)
+    c.update(update)
+    c.pop("_id", None)
     return c
 
 
@@ -863,6 +864,11 @@ async def doctor_view_patient(patient_user_id: str, user=Depends(get_current_use
     _require_role(user, "doctor")
     await _ensure_consent(user["id"], patient_user_id)
     patient = await db.users.find_one({"id": patient_user_id}, {"_id": 0, "password_hash": 0})
+    if not patient:
+        raise HTTPException(status_code=404, detail="Patient not found")
+    # Re-validate at access time: legacy patient must not have flipped to role=doctor
+    if patient.get("role") == "doctor":
+        raise HTTPException(status_code=403, detail="Patient role mismatch")
     profile = await db.profiles.find_one({"user_id": patient_user_id}, {"_id": 0}) or {}
     records = await db.records.find({"user_id": patient_user_id}, {"_id": 0, "data_b64": 0}).sort("created_at", -1).to_list(200)
     appointments = await db.appointments.find({"user_id": patient_user_id}, {"_id": 0}).sort("date_time", -1).to_list(100)

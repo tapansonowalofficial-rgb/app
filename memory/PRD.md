@@ -1,58 +1,62 @@
 # Health-ID — PRD
 
 ## Problem Statement
-India's privacy-first AI-assisted Digital Health Identity platform. v3 (Jun 2026) adds family multi-profile, public QR emergency sharing, password reset and full 7-language UI.
+India's privacy-first AI-assisted Digital Health Identity platform. v4 (Jun 2026) introduces a full doctor portal with consent-based access + e-prescriptions, per-family-member context switching across the entire app, and `DEV_MODE`-gated password reset URLs.
 
 ## Tech Stack
 - Frontend: React 19 + CRACO + Tailwind + Sonner + lucide-react. Sora / Manrope / JetBrains Mono.
 - Backend: FastAPI + Motor (async MongoDB)
-- Auth: JWT email/password (bcrypt) + token-based password reset
-- AI: OpenAI GPT-5.2 via `emergentintegrations` (Universal Emergent LLM Key)
-- File storage: Base64 in MongoDB (10MB cap)
-- QR: external `api.qrserver.com` (no-deps)
+- Auth: JWT email/password (bcrypt) + token-based reset (TTL index)
+- AI: OpenAI GPT-5.2 via `emergentintegrations`
+- File storage: Base64 in MongoDB
+- QR: `api.qrserver.com`
 
 ## Roadmap
 
-### v1 (MVP) — done
-JWT auth, Health Profile, Records Vault, AI Assistant, Appointments, Emergency Profile, EN+HI UI, Dashboard.
+### v1 / v1.5 / v2 / v3 — done (see git history)
+MVP + premium dark UI + command-center dashboard + 7-language UI + family + public QR emergency + password reset (dev mode).
 
-### v1.5 (premium dark UI) — done
-Glassmorphism landing (10 sections), 3D Health-ID card, sonner toasts, NotificationCenter, dark theme.
+### v4 (current) — done
+1. **`DEV_MODE` gate** — `/api/auth/request-reset` returns `reset_url` only when `DEV_MODE=true`; production stays silent. Response shape now identical for known/unknown emails (`{ok, expires_at, [reset_url]}`) for true anti-enumeration.
+2. **Per-family-member scoping** — records & appointments accept `member_id` (form-field on POST, `?member_id=self|<id>` on GET). `MemberProvider` context + `MemberSwitcher` dropdown in AppShell header. Switching context live-filters Medical Vault, Appointments, and tags new uploads/appointments to that member.
+3. **Doctor portal + e-prescriptions** — full role separation:
+   - Signup with `role='doctor'` (or via `/doctor-signup`); creates `doctors` row, skips patient profile.
+   - Login auto-redirects doctors to `/doctor`.
+   - Consents lifecycle: `POST /api/consent/request` (by patient_email or share_id, idempotent, anti-self), `GET /api/consent/incoming` (patient inbox), `POST /api/consent/{id}/respond` (approve/reject), `POST /api/consent/{id}/revoke` (either party).
+   - `GET /api/doctor/patients`, `GET /api/doctor/patient/{id}` (consent-gated; revalidates role at access time), `POST /api/doctor/prescriptions` (creates a `prescription` record in patient vault with `issued_by_doctor_id`).
+   - New pages: `DoctorShell`, `DoctorDashboard`, `DoctorPatient` (with e-Rx dialog), `Consents` inbox for patients (sidebar "Doctor access").
 
-### v2 (command-center dashboard) — done
-Animated VitalsRing, AI Health Brain, Health Timeline, Emergency Widget, Medication Widget, Onboarding modal, Skeletons, EmptyStates, a11y focus rings, `/api/timeline` endpoint.
+## Test results — iteration_5
+- Backend: **61/61** pytest pass (50 prior regression + 11 new v4). Full consent lifecycle, role gating, anti-enumeration, member scoping all verified.
+- Frontend: every v4 flow green on live preview (doctor portal, e-Rx, consent inbox, member switcher, doctor signup).
+- Post-test polish applied: response-shape parity for unknown emails, role re-validation in `doctor_view_patient`, lint clean.
 
-### v3 (current) — done
-1. **Multilingual UI** — full string tables for EN, HI, BN, AS, TA, TE, MR. UI switches dashboard label correctly in every language.
-2. **Family multi-profile** — `family_members` CRUD scoped to `owner_id`. New `/app/family` page with avatar cards, chips, ICE call links.
-3. **Public QR Emergency Card** — token-based share id, `POST/GET/DELETE /api/emergency/share`, `GET /api/public/emergency/{share_id}` (no auth, returns only emergency-relevant fields, never password_hash/email). Share dialog with rotate / revoke / copy / QR image, public `/e/:shareId` page.
-4. **Password reset** — `POST /api/auth/request-reset` (anti-enumeration: always 200; reset_url returned in dev mode JSON), `POST /api/auth/reset-password` (bcrypt rehash, token marked used, TTL index on `password_resets`). Frontend `/forgot` and `/reset?token=…` pages. Forgot link on AuthPage.
-
-### Code-quality hygiene (this iteration)
-- `logger` initialized at module top
-- MongoDB TTL index on `password_resets.expires_at` so expired tokens auto-vanish
-- `UPLOAD_CATS` hoisted to module scope (no per-render filter)
-- Stable string keys on Skeleton loops
-
-## Test results — iteration_4
-- Backend: **50/50** pytest passing (25 new v3 tests + 25 prior). Owner scoping, anti-enumeration, public-endpoint PII filtering, token reuse rejection, password-rotate flow all verified.
-- Frontend: every v3 flow passes end-to-end on the live preview URL. Language switcher verified in Tamil / Bengali / Telugu / Marathi. Logout regression: green.
+## Personas
+- Patient / individual (managing self + family)
+- Doctor / clinician (read patient chart after consent; issue e-Rx)
+- Caregiver (manages dependents under one Health-ID)
+- First responder / ER (scans public Emergency QR)
 
 ## Prioritized Backlog
-- P1: Wire SendGrid or Resend for actual reset email (10-line addition; current dev mode returns URL in body — must gate before prod with `DEV_MODE=true`)
-- P1: Per-family-member records vault & AI scope
-- P2: Doctor portal, e-prescriptions
-- P2: ABDM / ABHA integration, wearable sync, AI preventive insights
-- P2: Move file storage from base64-in-Mongo to GridFS / Cloudinary
-- P2: Streaming AI responses (SSE)
-- P2: React + TypeScript + Vite migration
+- P1: Wire SendGrid or Resend for real reset emails (the `DEV_MODE` gate is already there; just replace `logger.info` with provider send).
+- P1: Doctor license verification & admin gate before granting `role=doctor` in production.
+- P2: e-prescriptions land in member-scoped vault (currently always under "Myself").
+- P2: Real-time consent updates (focus-listener or SSE) so multi-tab patient inbox stays fresh.
+- P2: Doctor sees structured clinical history (vitals over time, AI summary) instead of raw records list.
+- P2: ABDM / ABHA integration, wearable sync, telemedicine (v3 roadmap).
+- P2: Move file storage to GridFS/Cloudinary. Streaming AI (SSE). TS+Vite migration.
 
 ## Deployment to www.health-id.in
 1. `yarn build` in `/app/frontend`
-2. Vercel: framework Create React App (CRACO auto), env `REACT_APP_BACKEND_URL=https://<api host>`
-3. Backend (Render / Fly / Railway): env `MONGO_URL`, `DB_NAME`, `JWT_SECRET`, `EMERGENT_LLM_KEY`, `FRONTEND_URL=https://www.health-id.in`, `CORS_ORIGINS=https://www.health-id.in,https://health-id.in`
+2. Vercel: framework CRA (CRACO auto). Env `REACT_APP_BACKEND_URL=https://<api host>`
+3. Backend (Render/Fly/Railway). Env vars:
+   - `MONGO_URL`, `DB_NAME`, `JWT_SECRET`, `EMERGENT_LLM_KEY`
+   - `FRONTEND_URL=https://www.health-id.in`
+   - `CORS_ORIGINS=https://www.health-id.in,https://health-id.in`
+   - `DEV_MODE=false` (production — hides reset_url from response)
 4. Vercel → Settings → Domains → add `www.health-id.in` and `health-id.in`
 5. GoDaddy DNS: `A @ 76.76.21.21` · `CNAME www cname.vercel-dns.com`
 
 ## Test Credentials
-demo@health-id.in / Test@1234 — see `/app/memory/test_credentials.md`.
+- Patient: demo@health-id.in / Test@1234 (Asha Demo; family member Raj Demo/Spouse pre-seeded)
+- Doctor: doc@health-id.in / Doc@1234 (Dr. Mehta; already has approved consent on demo)
