@@ -1,72 +1,469 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, UploadFile, File, Form
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
-from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+import base64
 import uuid
-from datetime import datetime, timezone
+import jwt as pyjwt
+import bcrypt
+from pathlib import Path
+from pydantic import BaseModel, Field, EmailStr
+from typing import List, Optional
+from datetime import datetime, timezone, timedelta
 
+from emergentintegrations.llm.chat import LlmChat, UserMessage
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+# MongoDB
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+# Auth config
+JWT_SECRET = os.environ.get('JWT_SECRET', 'dev-secret')
+JWT_ALG = os.environ.get('JWT_ALGORITHM', 'HS256')
+JWT_EXPIRES_HOURS = int(os.environ.get('JWT_EXPIRES_HOURS', '168'))
+EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY')
 
-# Create a router with the /api prefix
+app = FastAPI(title="Health-ID API")
 api_router = APIRouter(prefix="/api")
+security = HTTPBearer()
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+# --------- Models ---------
+def utcnow_iso():
+    return datetime.now(timezone.utc).isoformat()
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
+class SignupReq(BaseModel):
+    email: EmailStr
+    password: str
+    full_name: str
+    language: Optional[str] = "en"
+
+
+class LoginReq(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class HealthProfile(BaseModel):
+    full_name: Optional[str] = ""
+    date_of_birth: Optional[str] = ""
+    gender: Optional[str] = ""
+    blood_group: Optional[str] = ""
+    height_cm: Optional[float] = None
+    weight_kg: Optional[float] = None
+    phone: Optional[str] = ""
+    address: Optional[str] = ""
+    allergies: Optional[List[str]] = []
+    conditions: Optional[List[str]] = []
+    medications: Optional[List[str]] = []
+    emergency_contact_name: Optional[str] = ""
+    emergency_contact_phone: Optional[str] = ""
+    emergency_contact_relation: Optional[str] = ""
+    organ_donor: Optional[bool] = False
+    notes: Optional[str] = ""
+
+
+class AppointmentReq(BaseModel):
+    doctor_name: str
+    specialty: Optional[str] = ""
+    hospital: Optional[str] = ""
+    date_time: str  # ISO
+    reason: Optional[str] = ""
+    notes: Optional[str] = ""
+    status: Optional[str] = "scheduled"  # scheduled/completed/cancelled
+
+
+class ChatReq(BaseModel):
+    session_id: str
+    message: str
+    language: Optional[str] = "en"
+    context: Optional[str] = ""  # e.g. report text
+
+
+# --------- Helpers ---------
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode('utf-8'), hashed.encode('utf-8'))
+    except Exception:
+        return False
+
+
+def make_token(user_id: str, email: str) -> str:
+    payload = {
+        "user_id": user_id,
+        "email": email,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRES_HOURS),
+        "iat": datetime.now(timezone.utc),
+    }
+    return pyjwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
+
+
+async def get_current_user(creds: HTTPAuthorizationCredentials = Depends(security)):
+    try:
+        payload = pyjwt.decode(creds.credentials, JWT_SECRET, algorithms=[JWT_ALG])
+        user_id = payload.get("user_id")
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        user = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except pyjwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except pyjwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+def strip_id(d):
+    if d and "_id" in d:
+        d.pop("_id")
+    return d
+
+
+# --------- Routes ---------
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Health-ID API", "version": "1.0.0"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api_router.post("/auth/signup")
+async def signup(req: SignupReq):
+    existing = await db.users.find_one({"email": req.email.lower()})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    user_id = str(uuid.uuid4())
+    user = {
+        "id": user_id,
+        "email": req.email.lower(),
+        "full_name": req.full_name,
+        "password_hash": hash_password(req.password),
+        "language": req.language or "en",
+        "created_at": utcnow_iso(),
+    }
+    await db.users.insert_one(user)
+    # init empty profile
+    await db.profiles.insert_one({
+        "user_id": user_id,
+        "full_name": req.full_name,
+        "date_of_birth": "",
+        "gender": "",
+        "blood_group": "",
+        "height_cm": None,
+        "weight_kg": None,
+        "phone": "",
+        "address": "",
+        "allergies": [],
+        "conditions": [],
+        "medications": [],
+        "emergency_contact_name": "",
+        "emergency_contact_phone": "",
+        "emergency_contact_relation": "",
+        "organ_donor": False,
+        "notes": "",
+        "updated_at": utcnow_iso(),
+    })
+    token = make_token(user_id, req.email.lower())
+    return {
+        "token": token,
+        "user": {"id": user_id, "email": req.email.lower(), "full_name": req.full_name, "language": req.language},
+    }
 
-# Include the router in the main app
+
+@api_router.post("/auth/login")
+async def login(req: LoginReq):
+    user = await db.users.find_one({"email": req.email.lower()})
+    if not user or not verify_password(req.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    token = make_token(user["id"], user["email"])
+    return {
+        "token": token,
+        "user": {
+            "id": user["id"],
+            "email": user["email"],
+            "full_name": user.get("full_name", ""),
+            "language": user.get("language", "en"),
+        },
+    }
+
+
+@api_router.get("/auth/me")
+async def me(user=Depends(get_current_user)):
+    return user
+
+
+# Profile
+@api_router.get("/profile")
+async def get_profile(user=Depends(get_current_user)):
+    p = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0})
+    if not p:
+        return {"user_id": user["id"]}
+    return p
+
+
+@api_router.put("/profile")
+async def update_profile(payload: HealthProfile, user=Depends(get_current_user)):
+    data = payload.model_dump()
+    data["updated_at"] = utcnow_iso()
+    await db.profiles.update_one(
+        {"user_id": user["id"]},
+        {"$set": data, "$setOnInsert": {"user_id": user["id"]}},
+        upsert=True,
+    )
+    p = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0})
+    return p
+
+
+# Medical records (store small files as base64 in MongoDB)
+@api_router.post("/records/upload")
+async def upload_record(
+    title: str = Form(...),
+    category: str = Form("other"),  # lab_report, prescription, imaging, other
+    notes: str = Form(""),
+    record_date: str = Form(""),
+    file: UploadFile = File(...),
+    user=Depends(get_current_user),
+):
+    raw = await file.read()
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 10MB)")
+    b64 = base64.b64encode(raw).decode("utf-8")
+    rec_id = str(uuid.uuid4())
+    doc = {
+        "id": rec_id,
+        "user_id": user["id"],
+        "title": title,
+        "category": category,
+        "notes": notes,
+        "record_date": record_date or utcnow_iso(),
+        "filename": file.filename,
+        "content_type": file.content_type or "application/octet-stream",
+        "size": len(raw),
+        "data_b64": b64,
+        "created_at": utcnow_iso(),
+    }
+    await db.records.insert_one(doc)
+    return {k: v for k, v in doc.items() if k not in ("data_b64", "_id")}
+
+
+@api_router.get("/records")
+async def list_records(user=Depends(get_current_user), category: Optional[str] = None, q: Optional[str] = None):
+    query = {"user_id": user["id"]}
+    if category and category != "all":
+        query["category"] = category
+    cursor = db.records.find(query, {"_id": 0, "data_b64": 0}).sort("created_at", -1)
+    items = await cursor.to_list(500)
+    if q:
+        ql = q.lower()
+        items = [it for it in items if ql in (it.get("title", "") + " " + it.get("notes", "")).lower()]
+    return items
+
+
+@api_router.get("/records/{rec_id}/file")
+async def get_record_file(rec_id: str, user=Depends(get_current_user)):
+    rec = await db.records.find_one({"id": rec_id, "user_id": user["id"]})
+    if not rec:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {
+        "filename": rec["filename"],
+        "content_type": rec["content_type"],
+        "data_b64": rec["data_b64"],
+    }
+
+
+@api_router.delete("/records/{rec_id}")
+async def delete_record(rec_id: str, user=Depends(get_current_user)):
+    res = await db.records.delete_one({"id": rec_id, "user_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True}
+
+
+# Appointments
+@api_router.get("/appointments")
+async def list_appointments(user=Depends(get_current_user)):
+    items = await db.appointments.find({"user_id": user["id"]}, {"_id": 0}).sort("date_time", 1).to_list(500)
+    return items
+
+
+@api_router.post("/appointments")
+async def create_appointment(payload: AppointmentReq, user=Depends(get_current_user)):
+    doc = payload.model_dump()
+    doc.update({"id": str(uuid.uuid4()), "user_id": user["id"], "created_at": utcnow_iso()})
+    await db.appointments.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.put("/appointments/{apt_id}")
+async def update_appointment(apt_id: str, payload: AppointmentReq, user=Depends(get_current_user)):
+    res = await db.appointments.update_one(
+        {"id": apt_id, "user_id": user["id"]}, {"$set": payload.model_dump()}
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    apt = await db.appointments.find_one({"id": apt_id}, {"_id": 0})
+    return apt
+
+
+@api_router.delete("/appointments/{apt_id}")
+async def delete_appointment(apt_id: str, user=Depends(get_current_user)):
+    res = await db.appointments.delete_one({"id": apt_id, "user_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True}
+
+
+# AI Health Assistant
+LANG_NAMES = {
+    "en": "English", "hi": "Hindi (हिन्दी)", "as": "Assamese (অসমীয়া)",
+    "bn": "Bengali (বাংলা)", "ta": "Tamil (தமிழ்)", "te": "Telugu (తెలుగు)",
+    "mr": "Marathi (मराठी)",
+}
+
+
+def build_system_msg(lang: str, profile_ctx: str = ""):
+    lang_name = LANG_NAMES.get(lang, "English")
+    return f"""You are Health-ID Assistant, an AI health companion for users in India.
+
+Role:
+- Explain medical reports and lab values in simple terms.
+- Explain prescriptions, medicine purposes, common side effects, and dosage timing.
+- Simplify medical terminology.
+- Provide general wellness and preventive-care guidance relevant to Indian healthcare context.
+
+Strict rules:
+- ALWAYS reply in {lang_name}.
+- NEVER diagnose or replace a doctor. Add a brief disclaimer when discussing symptoms or treatment.
+- Be concise, warm, use short paragraphs and bullets when helpful.
+- If the user shares a report or prescription text, summarise key findings, flag values outside common reference ranges, and suggest follow-up questions for their doctor.
+- Refuse non-health topics politely.
+
+{f'User health context: {profile_ctx}' if profile_ctx else ''}
+"""
+
+
+@api_router.post("/ai/chat")
+async def ai_chat(req: ChatReq, user=Depends(get_current_user)):
+    if not EMERGENT_LLM_KEY:
+        raise HTTPException(status_code=500, detail="LLM key not configured")
+
+    # Load profile context (lightweight)
+    profile = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0}) or {}
+    ctx_parts = []
+    if profile.get("blood_group"):
+        ctx_parts.append(f"Blood group: {profile['blood_group']}")
+    if profile.get("allergies"):
+        ctx_parts.append(f"Allergies: {', '.join(profile['allergies'])}")
+    if profile.get("conditions"):
+        ctx_parts.append(f"Conditions: {', '.join(profile['conditions'])}")
+    if profile.get("medications"):
+        ctx_parts.append(f"Medications: {', '.join(profile['medications'])}")
+    profile_ctx = "; ".join(ctx_parts)
+
+    session_id = f"{user['id']}::{req.session_id}"
+
+    # Persist user message
+    await db.chat_messages.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "session_id": req.session_id,
+        "role": "user",
+        "content": req.message,
+        "created_at": utcnow_iso(),
+    })
+
+    user_text = req.message
+    if req.context:
+        user_text = f"[Context document/report]:\n{req.context}\n\n[User question]:\n{req.message}"
+
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=session_id,
+        system_message=build_system_msg(req.language or "en", profile_ctx),
+    ).with_model("openai", "gpt-5.2")
+
+    try:
+        response = await chat.send_message(UserMessage(text=user_text))
+    except Exception as e:
+        logger.exception("LLM call failed")
+        raise HTTPException(status_code=500, detail=f"AI error: {str(e)}")
+
+    await db.chat_messages.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "session_id": req.session_id,
+        "role": "assistant",
+        "content": response,
+        "created_at": utcnow_iso(),
+    })
+    return {"reply": response, "session_id": req.session_id}
+
+
+@api_router.get("/ai/history/{session_id}")
+async def chat_history(session_id: str, user=Depends(get_current_user)):
+    msgs = await db.chat_messages.find(
+        {"user_id": user["id"], "session_id": session_id}, {"_id": 0}
+    ).sort("created_at", 1).to_list(500)
+    return msgs
+
+
+@api_router.get("/ai/sessions")
+async def list_sessions(user=Depends(get_current_user)):
+    pipeline = [
+        {"$match": {"user_id": user["id"]}},
+        {"$sort": {"created_at": -1}},
+        {"$group": {
+            "_id": "$session_id",
+            "last_message": {"$first": "$content"},
+            "last_time": {"$first": "$created_at"},
+        }},
+        {"$sort": {"last_time": -1}},
+        {"$limit": 30},
+    ]
+    res = await db.chat_messages.aggregate(pipeline).to_list(50)
+    return [{"session_id": r["_id"], "last_message": r["last_message"], "last_time": r["last_time"]} for r in res]
+
+
+# Dashboard stats
+@api_router.get("/dashboard/stats")
+async def dashboard_stats(user=Depends(get_current_user)):
+    records_count = await db.records.count_documents({"user_id": user["id"]})
+    now = datetime.now(timezone.utc).isoformat()
+    upcoming = await db.appointments.count_documents({
+        "user_id": user["id"],
+        "date_time": {"$gte": now},
+        "status": {"$ne": "cancelled"},
+    })
+    chats_count = await db.chat_messages.count_documents({"user_id": user["id"], "role": "user"})
+    profile = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0}) or {}
+
+    # profile completeness
+    fields = ["full_name", "date_of_birth", "gender", "blood_group", "phone",
+              "emergency_contact_name", "emergency_contact_phone"]
+    filled = sum(1 for f in fields if profile.get(f))
+    completeness = round(100 * filled / len(fields))
+
+    return {
+        "records": records_count,
+        "upcoming_appointments": upcoming,
+        "ai_messages": chats_count,
+        "profile_completeness": completeness,
+    }
+
+
 app.include_router(api_router)
 
 app.add_middleware(
@@ -77,12 +474,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
