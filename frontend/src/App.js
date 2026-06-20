@@ -12,6 +12,7 @@ import Records from "@/pages/Records";
 import Assistant from "@/pages/Assistant";
 import Appointments from "@/pages/Appointments";
 import Emergency from "@/pages/Emergency";
+import Timeline from "@/pages/Timeline";
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="/app/assistant" element={<Protected><Assistant /></Protected>} />
           <Route path="/app/appointments" element={<Protected><Appointments /></Protected>} />
           <Route path="/app/emergency" element={<Protected><Emergency /></Protected>} />
+          <Route path="/app/timeline" element={<Protected><Timeline /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

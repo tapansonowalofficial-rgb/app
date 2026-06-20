@@ -223,3 +223,54 @@ class TestDashboard:
         for k in ("records", "upcoming_appointments", "ai_messages", "profile_completeness"):
             assert k in body
         assert 0 <= body["profile_completeness"] <= 100
+
+
+# ---------- Timeline (NEW) ----------
+class TestTimeline:
+    def test_timeline_requires_auth(self):
+        r = requests.get(f"{API}/timeline", timeout=15)
+        assert r.status_code in (401, 403)
+
+    def test_timeline_returns_list_of_items(self, demo_headers):
+        # Seed: create a record + appointment so timeline has data
+        files = {"file": ("tl.txt", io.BytesIO(b"timeline seed"), "text/plain")}
+        data = {"title": "TEST_TL Record", "category": "lab_report", "notes": "", "record_date": "2025-02-01"}
+        rec = requests.post(f"{API}/records/upload", headers=demo_headers, files=files, data=data, timeout=20).json()
+        apt = requests.post(f"{API}/appointments", headers=demo_headers, json={
+            "doctor_name": "TEST_TL Doctor", "specialty": "GP",
+            "hospital": "TEST_TL Hosp", "date_time": "2026-05-10T10:00:00+05:30",
+            "status": "scheduled"
+        }, timeout=15).json()
+
+        r = requests.get(f"{API}/timeline", headers=demo_headers, params={"limit": 30}, timeout=20)
+        assert r.status_code == 200, r.text
+        items = r.json()
+        assert isinstance(items, list)
+        assert len(items) <= 30
+        # Validate shape of each item
+        for it in items:
+            assert "type" in it and it["type"] in ("record", "appointment", "ai")
+            assert "title" in it
+            assert "subtitle" in it
+            assert "at" in it
+            assert "ref_id" in it
+        # Verify our seeded record is present with title-cased subtitle
+        rec_match = [i for i in items if i["type"] == "record" and i.get("ref_id") == rec["id"]]
+        assert rec_match, "seeded record missing from timeline"
+        assert rec_match[0]["subtitle"] == "Lab Report"
+        # Verify our seeded appointment present
+        apt_match = [i for i in items if i["type"] == "appointment" and i.get("ref_id") == apt["id"]]
+        assert apt_match, "seeded appointment missing from timeline"
+
+        # Verify desc sort by `at`
+        ats = [i["at"] for i in items if i.get("at")]
+        assert ats == sorted(ats, reverse=True)
+
+        # Cleanup
+        requests.delete(f"{API}/records/{rec['id']}", headers=demo_headers, timeout=15)
+        requests.delete(f"{API}/appointments/{apt['id']}", headers=demo_headers, timeout=15)
+
+    def test_timeline_limit_param(self, demo_headers):
+        r = requests.get(f"{API}/timeline", headers=demo_headers, params={"limit": 3}, timeout=15)
+        assert r.status_code == 200
+        assert len(r.json()) <= 3

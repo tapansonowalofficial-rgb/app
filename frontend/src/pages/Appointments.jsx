@@ -4,11 +4,13 @@ import { useAuth } from "@/context/AuthContext";
 import { getT } from "@/i18n";
 import { CalendarPlus, Trash2, CheckCircle2, Calendar as CalIcon } from "lucide-react";
 import { toast } from "sonner";
+import EmptyState from "@/components/EmptyState";
+import { Skeleton } from "@/components/Skeleton";
 
 export default function Appointments() {
   const { lang } = useAuth();
   const t = getT(lang);
-  const [items, setItems] = useState([]);
+  const [items, setItems] = useState(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ doctor_name: "", specialty: "", hospital: "", date_time: "", reason: "", status: "scheduled" });
 
@@ -58,10 +60,14 @@ export default function Appointments() {
       )}
 
       <div className="glass rounded-2xl">
-        {items.length === 0 ? (
-          <div className="p-12 text-center" data-testid="apt-empty">
-            <div className="h-12 w-12 rounded-xl bg-white/[0.04] border border-white/10 grid place-items-center mx-auto"><CalIcon className="h-5 w-5 text-white/40" /></div>
-            <div className="mt-3 text-sm text-white/55">{t.noAppointments}</div>
+        {items === null ? (
+          <div className="p-4 space-y-2">
+            {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} h="3.5rem" rounded="rounded-xl" />)}
+          </div>
+        ) : items.length === 0 ? (
+          <div data-testid="apt-empty">
+            <EmptyState Icon={CalIcon} title={t.noAppointments}
+              description="Add your upcoming consultations. Health-ID will help you prepare with AI before each visit." />
           </div>
         ) : (
           <ul className="divide-y divide-white/5">

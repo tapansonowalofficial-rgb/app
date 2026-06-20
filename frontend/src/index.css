@@ -189,6 +189,23 @@ h1, h2, h3, h4, h5, h6, .font-display {
 @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
 .fade-up { animation: fadeUp .7s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+
+/* Focus rings: accessible everywhere */
+:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  box-shadow: 0 0 0 3px rgba(52,211,153,0.35);
+}
+
+/* Floating animation for the dashboard 3D card */
+@keyframes float-card { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.float-card { animation: float-card 6s ease-in-out infinite; }
+
 @keyframes pulse-dot { 0%,100% { box-shadow: 0 0 0 0 rgba(16,185,129,0.7); } 50% { box-shadow: 0 0 0 10px rgba(16,185,129,0); } }
 .pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
 

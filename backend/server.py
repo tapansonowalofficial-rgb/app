@@ -474,6 +474,47 @@ async def dashboard_stats(user=Depends(get_current_user)):
     }
 
 
+@api_router.get("/timeline")
+async def timeline(user=Depends(get_current_user), limit: int = 30) -> List[dict]:
+    """Unified user activity timeline from records, appointments and AI chats."""
+    out: List[dict] = []
+    async for r in db.records.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(limit):
+        out.append({
+            "type": "record",
+            "title": r.get("title", ""),
+            "subtitle": (r.get("category") or "other").replace("_", " ").title(),
+            "at": r.get("created_at"),
+            "ref_id": r.get("id"),
+        })
+    async for a in db.appointments.find({"user_id": user["id"]}, {"_id": 0}).sort("date_time", -1).limit(limit):
+        out.append({
+            "type": "appointment",
+            "title": a.get("doctor_name", ""),
+            "subtitle": f"{a.get('specialty') or 'Consultation'}" + (f" · {a['hospital']}" if a.get("hospital") else ""),
+            "at": a.get("date_time"),
+            "status": a.get("status"),
+            "ref_id": a.get("id"),
+        })
+    # AI chat highlights — first user message of distinct sessions
+    pipeline = [
+        {"$match": {"user_id": user["id"], "role": "user"}},
+        {"$sort": {"created_at": 1}},
+        {"$group": {"_id": "$session_id", "first": {"$first": "$content"}, "at": {"$first": "$created_at"}}},
+        {"$sort": {"at": -1}},
+        {"$limit": limit},
+    ]
+    async for c in db.chat_messages.aggregate(pipeline):
+        out.append({
+            "type": "ai",
+            "title": (c["first"] or "")[:60] + ("…" if c.get("first") and len(c["first"]) > 60 else ""),
+            "subtitle": "AI consultation",
+            "at": c.get("at"),
+            "ref_id": c.get("_id"),
+        })
+    out.sort(key=lambda x: x.get("at") or "", reverse=True)
+    return out[:limit]
+
+
 app.include_router(api_router)
 
 app.add_middleware(

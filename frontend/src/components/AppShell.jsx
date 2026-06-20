@@ -4,7 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getT, LANGUAGES } from "@/i18n";
 import { Toaster } from "sonner";
 import {
-  LayoutDashboard, FileLock2, Bot, Calendar, ShieldAlert, User, LogOut, Menu, X, Bell, Sparkles
+  LayoutDashboard, FileLock2, Bot, Calendar, ShieldAlert, User, LogOut, Menu, X, Bell, Sparkles, History
 } from "lucide-react";
 import NotificationCenter from "@/components/NotificationCenter";
 
@@ -21,6 +21,7 @@ export default function AppShell({ children }) {
     { to: "/app/records", label: t.records, icon: FileLock2, tid: "nav-records" },
     { to: "/app/assistant", label: t.assistant, icon: Bot, tid: "nav-assistant" },
     { to: "/app/appointments", label: t.appointments, icon: Calendar, tid: "nav-appointments" },
+    { to: "/app/timeline", label: "Timeline", icon: History, tid: "nav-timeline" },
     { to: "/app/emergency", label: t.emergency, icon: ShieldAlert, tid: "nav-emergency" },
   ];
 

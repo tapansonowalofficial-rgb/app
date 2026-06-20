@@ -1,0 +1,65 @@
+{
+  "summary": "Full backend + frontend regression of the v2 command-center dashboard. Backend: all 25 pytest cases PASS, including 3 new tests for GET /api/timeline (auth required, returns merged record/appointment/AI items with correct shape — type/title/subtitle/at/ref_id, subtitle title-cased ('Lab Report'), sorted desc by `at`, respects ?limit param). Frontend: login -> /app -> OnboardingModal appears on first visit, onb-skip dismisses it, localStorage flag 'hid_onboarded_v1'='1' set, modal does NOT reopen on reload. Dashboard renders, all hero/QA/widget testids present (hero-upload, hero-ai, qa-upload, qa-ai, qa-apt, qa-profile, brain-cta, see-timeline, emg-widget-call (tel:9876543210), emg-widget-link, med-widget-link, nav-timeline). VitalsRing draws 7 SVG circles. Blood group 'B+' and 'TEST_peanuts' visible on dashboard. /app/timeline renders ([data-testid=timeline-page] present). Records page shows 4 shimmer skeletons before load, Appointments shows 3 skeletons. CRITICAL REGRESSION RESOLVED: logout-btn now lands on landing ('/' with landing-getstarted visible) — the iteration_2 logout bug is fixed.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "VitalsRing.jsx",
+        "issue": "Missing data-testid='vitals-ring' on the SVG wrapper AND missing data-testid='health-score' on the numeric % element. The review request explicitly asks the test agent to verify the numeric Health Score % matches /api/dashboard/stats.profile_completeness, but there is no testid to target. Visually rings render fine (7 circles in SVG) and the number is shown, but no automated assertion possible. Add data-testid='vitals-ring' on the outer wrapper and data-testid='health-score' on the percentage span.",
+        "selector": "[data-testid=\"vitals-ring\"], [data-testid=\"health-score\"]",
+        "priority": "LOW"
+      },
+      {
+        "component": "EmergencyWidget.jsx",
+        "issue": "Container has no data-testid='emg-widget'. Inner emg-widget-call and emg-widget-link exist, but the spec calls out emg-widget as a containerlevel hook. Add data-testid='emg-widget' on the outer div.",
+        "selector": "[data-testid=\"emg-widget\"]",
+        "priority": "LOW"
+      },
+      {
+        "component": "MedicationWidget.jsx",
+        "issue": "Container has no data-testid='med-widget'. Add data-testid='med-widget' on the outer div.",
+        "selector": "[data-testid=\"med-widget\"]",
+        "priority": "LOW"
+      },
+      {
+        "component": "Timeline.jsx / HealthTimeline.jsx",
+        "issue": "Individual timeline rows have no data-testid (e.g. data-testid='tl-item-{idx}' or 'tl-item-{ref_id}'). Page-level testid 'timeline-page' is present and items render visually, but per-item assertions in automated tests are not possible. Also HealthTimeline uses 'timeline-view-all' link testid, while Dashboard.jsx uses 'see-timeline' for the same purpose — consider unifying.",
+        "selector": "[data-testid^=\"tl-item-\"]",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Add data-testid='vitals-ring' and data-testid='health-score' to /app/frontend/src/components/VitalsRing.jsx so the numeric Health Score % can be programmatically asserted against /api/dashboard/stats.profile_completeness.",
+    "Add data-testid='emg-widget' on the outer wrapper of /app/frontend/src/components/EmergencyWidget.jsx.",
+    "Add data-testid='med-widget' on the outer wrapper of /app/frontend/src/components/MedicationWidget.jsx.",
+    "Add data-testid='tl-item-{idx}' (or use ref_id) on each timeline row in Timeline.jsx and HealthTimeline.jsx for granular testability.",
+    "(Optional) Unify Dashboard 'see-timeline' and HealthTimeline 'timeline-view-all' link testids."
+  ],
+  "critical_code_review_comments": [
+    "/api/timeline correctly returns merged records/appointments/AI sessions, subtitle title-cased, sorted desc. Solid implementation; consider adding pagination cursor for users with >30 mixed events instead of three separate limit:limit queries (current approach can drop older items of one type if another type dominates).",
+    "Dashboard.jsx fetches /dashboard/stats, /appointments, /profile in parallel but on error silently sets appts=[] and profile={} without showing any error UI. Consider a toast on Promise.all reject.",
+    "VitalsRing & widget components lack data-testid hooks listed in the spec — UI works but blocks automated regression coverage.",
+    "OnboardingModal: localStorage flag 'hid_onboarded_v1' is per-browser only — first login on a new device will re-show onboarding (acceptable, but document it).",
+    "HealthTimeline.jsx 'timeline-view-all' and Dashboard.jsx 'see-timeline' link to the same place — duplicate testids on adjacent components risks confusion."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py (added TestTimeline class with 3 cases)"
+  ],
+  "success_rate": {
+    "backend": "100% (25/25 pytest cases pass, incl. 3 new /api/timeline tests)",
+    "frontend": "~92% (all functional flows pass; 4 missing data-testid hooks only)"
+  },
+  "test_credentials": "demo@health-id.in / Test@1234",
+  "seed_data_creation": "TestTimeline.test_timeline_returns_list_of_items creates a TEST_TL Record + TEST_TL appointment, asserts they appear in /api/timeline, then deletes them. No residual seed data after the run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend is fully green (25/25). The frontend dashboard v2 ships and all critical user flows work: onboarding -> dashboard -> quick actions -> widgets -> timeline -> logout. The only outstanding work is cosmetic test-id additions in 4 components (VitalsRing, EmergencyWidget, MedicationWidget, Timeline/HealthTimeline). Logout regression from iteration_2 is FIXED. Onboarding state key in localStorage = 'hid_onboarded_v1' (value '1' when dismissed). Auth token key = 'hid_token'. After login the SPA lands on /app (no /dashboard suffix) — Dashboard is the index route under <Protected>.",
+  "rca of the issue": "No critical issue this iteration. The missing data-testid hooks are not bugs but documentation/test-coverage gaps. Each is a one-line addition on the corresponding component's outer wrapper or the rendered list item."
+}

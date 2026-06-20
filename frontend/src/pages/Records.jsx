@@ -4,6 +4,8 @@ import { useAuth } from "@/context/AuthContext";
 import { getT } from "@/i18n";
 import { Trash2, Eye, UploadCloud, Search, FileText } from "lucide-react";
 import { toast } from "sonner";
+import EmptyState from "@/components/EmptyState";
+import { Skeleton } from "@/components/Skeleton";
 
 const CATS = [
   { v: "all", k: "all" },
@@ -16,7 +18,7 @@ const CATS = [
 export default function Records() {
   const { lang } = useAuth();
   const t = getT(lang);
-  const [items, setItems] = useState([]);
+  const [items, setItems] = useState(null);
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -112,10 +114,14 @@ export default function Records() {
       </div>
 
       <div className="glass rounded-2xl overflow-hidden">
-        {items.length === 0 ? (
-          <div className="p-12 text-center" data-testid="rec-empty">
-            <div className="h-12 w-12 rounded-xl bg-white/[0.04] border border-white/10 grid place-items-center mx-auto"><FileText className="h-5 w-5 text-white/40" /></div>
-            <div className="mt-3 text-sm text-white/55">{t.noRecords}</div>
+        {items === null ? (
+          <div className="p-4 space-y-2">
+            {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} h="3rem" rounded="rounded-xl" />)}
+          </div>
+        ) : items.length === 0 ? (
+          <div data-testid="rec-empty">
+            <EmptyState Icon={FileText} title={t.noRecords}
+              description="Upload your first lab report, prescription, or imaging file. Files are encrypted and only ever visible to you." />
           </div>
         ) : (
           <table className="w-full text-sm">
