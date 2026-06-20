@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { getT } from "@/i18n";
@@ -12,8 +12,8 @@ export default function Appointments() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ doctor_name: "", specialty: "", hospital: "", date_time: "", reason: "", status: "scheduled" });
 
-  const load = () => api.get("/appointments").then((r) => setItems(r.data));
-  useEffect(() => { load(); }, []);
+  const load = useCallback(() => api.get("/appointments").then((r) => setItems(r.data)), []);
+  useEffect(() => { load(); }, [load]);
 
   const submit = async (e) => {
     e.preventDefault();

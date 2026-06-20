@@ -73,7 +73,7 @@ export default function Assistant() {
           </div>
         )}
         {messages.map((m) => (
-          <div key={m.id || m.created_at} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+          <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
             <div className={`max-w-[80%] rounded-2xl px-4 py-2.5 whitespace-pre-wrap text-sm leading-relaxed ${m.role === "user" ? "bubble-user" : "bubble-ai"}`} data-testid={`msg-${m.role}`}>{m.content}</div>
           </div>
         ))}

@@ -355,60 +355,70 @@ Strict rules:
 """
 
 
-@api_router.post("/ai/chat")
-async def ai_chat(req: ChatReq, user=Depends(get_current_user)):
-    if not EMERGENT_LLM_KEY:
-        raise HTTPException(status_code=500, detail="LLM key not configured")
-
-    # Load profile context (lightweight)
-    profile = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0}) or {}
-    ctx_parts = []
+def _build_profile_context(profile: dict) -> str:
+    """Render the user's profile into a short string for the AI system prompt."""
+    parts: List[str] = []
     if profile.get("blood_group"):
-        ctx_parts.append(f"Blood group: {profile['blood_group']}")
+        parts.append(f"Blood group: {profile['blood_group']}")
     if profile.get("allergies"):
-        ctx_parts.append(f"Allergies: {', '.join(profile['allergies'])}")
+        parts.append(f"Allergies: {', '.join(profile['allergies'])}")
     if profile.get("conditions"):
-        ctx_parts.append(f"Conditions: {', '.join(profile['conditions'])}")
+        parts.append(f"Conditions: {', '.join(profile['conditions'])}")
     if profile.get("medications"):
-        ctx_parts.append(f"Medications: {', '.join(profile['medications'])}")
-    profile_ctx = "; ".join(ctx_parts)
+        parts.append(f"Medications: {', '.join(profile['medications'])}")
+    return "; ".join(parts)
 
-    session_id = f"{user['id']}::{req.session_id}"
 
-    # Persist user message
+def _compose_user_text(message: str, context: Optional[str]) -> str:
+    """Wrap any pasted report/prescription as context for the user message."""
+    if context:
+        return f"[Context document/report]:\n{context}\n\n[User question]:\n{message}"
+    return message
+
+
+async def _persist_chat_message(user_id: str, session_id: str, role: str, content: str) -> None:
     await db.chat_messages.insert_one({
         "id": str(uuid.uuid4()),
-        "user_id": user["id"],
-        "session_id": req.session_id,
-        "role": "user",
-        "content": req.message,
+        "user_id": user_id,
+        "session_id": session_id,
+        "role": role,
+        "content": content,
         "created_at": utcnow_iso(),
     })
 
-    user_text = req.message
-    if req.context:
-        user_text = f"[Context document/report]:\n{req.context}\n\n[User question]:\n{req.message}"
 
+async def _call_llm(api_session_id: str, system_message: str, user_text: str) -> str:
     chat = LlmChat(
         api_key=EMERGENT_LLM_KEY,
-        session_id=session_id,
-        system_message=build_system_msg(req.language or "en", profile_ctx),
+        session_id=api_session_id,
+        system_message=system_message,
     ).with_model("openai", "gpt-5.2")
+    return await chat.send_message(UserMessage(text=user_text))
 
+
+@api_router.post("/ai/chat")
+async def ai_chat(req: ChatReq, user=Depends(get_current_user)) -> dict:
+    if not EMERGENT_LLM_KEY:
+        raise HTTPException(status_code=500, detail="LLM key not configured")
+
+    profile = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0}) or {}
+    profile_ctx = _build_profile_context(profile)
+    api_session_id = f"{user['id']}::{req.session_id}"
+
+    await _persist_chat_message(user["id"], req.session_id, "user", req.message)
+
+    response: str = ""
     try:
-        response = await chat.send_message(UserMessage(text=user_text))
+        response = await _call_llm(
+            api_session_id=api_session_id,
+            system_message=build_system_msg(req.language or "en", profile_ctx),
+            user_text=_compose_user_text(req.message, req.context),
+        )
     except Exception as e:
         logger.exception("LLM call failed")
         raise HTTPException(status_code=500, detail=f"AI error: {str(e)}")
 
-    await db.chat_messages.insert_one({
-        "id": str(uuid.uuid4()),
-        "user_id": user["id"],
-        "session_id": req.session_id,
-        "role": "assistant",
-        "content": response,
-        "created_at": utcnow_iso(),
-    })
+    await _persist_chat_message(user["id"], req.session_id, "assistant", response)
     return {"reply": response, "session_id": req.session_id}
 
 

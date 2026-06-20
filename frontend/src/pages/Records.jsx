@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { getT } from "@/i18n";
@@ -23,8 +23,11 @@ export default function Records() {
   const [form, setForm] = useState({ title: "", category: "lab_report", notes: "", record_date: "", file: null });
   const [uploading, setUploading] = useState(false);
 
-  const load = () => api.get("/records", { params: { category: cat, q: q || undefined } }).then((r) => setItems(r.data));
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [cat]);
+  const load = useCallback(
+    () => api.get("/records", { params: { category: cat, q: q || undefined } }).then((r) => setItems(r.data)),
+    [cat, q]
+  );
+  useEffect(() => { load(); }, [load]);
 
   const submit = async (e) => {
     e.preventDefault();
