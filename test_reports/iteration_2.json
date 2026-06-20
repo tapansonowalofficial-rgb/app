@@ -1,0 +1,41 @@
+{
+  "summary": "Frontend-only regression test after the premium dark-theme UI overhaul. Verified landing (all 10 sections + testids), AuthPage login, Dashboard stats & quick actions, Notification Center open/close, Profile save with persistence + sonner toast, Records upload + toast + row insert, Records category filters and search, AI Assistant (suggestion prefill, real GPT-5.2 reply), Appointments create + done, Emergency card (blood B+ shown in red, contact tel link, decorative QR, emg-print, emg-call), language switcher EN<->HI. ZERO JS console errors and ZERO page errors across every authenticated page. Single but blocking regression: the logout flow still lands on /login instead of / (landing) — the iteration_1 fix did NOT take effect.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "AppShell.handleLogout + App.Protected",
+        "issue": "Clicking logout-btn lands the user on /login instead of / (landing). The attempted fix in AppShell.handleLogout (`nav('/', { replace: true }); setTimeout(logout, 0);`) is ineffective because <Protected> in /app/frontend/src/App.js still does `if (!user) return <Navigate to=\\\"/login\\\" replace />;`. When logout() runs in the microtask after nav, user becomes null and the still-mounted Protected wrapper immediately renders <Navigate to=\\\"/login\\\">, overriding the pending nav('/'). Fix options (any one): (a) in App.js change Protected to `<Navigate to=\\\"/\\\" replace />` (landing is public, login can be reached via landing's sign-in CTA), or (b) replace handleLogout with `window.location.replace('/')` so the whole tree unmounts before logout fires, or (c) move logout() into a useEffect on the landing route guarded by a query flag.",
+        "selector": "[data-testid=\"logout-btn\"]",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Fix logout redirect (lands on /login). Recommended: change `<Navigate to=\\\"/login\\\" replace />` in /app/frontend/src/App.js Protected{} to `<Navigate to=\\\"/\\\" replace />`. Verifies: after clicking logout-btn the URL ends at '/' and [data-testid=\\\"landing-getstarted\\\"] is visible.",
+    "Minor: the review-request testid names `prof-emg-name`/`prof-emg-phone` do not exist in /app/frontend/src/pages/Profile.jsx — the actual ids are `prof-ec-name`/`prof-ec-phone`. The functionality works; either rename to `prof-emg-*` in Profile.jsx to match docs, or update docs. No production impact."
+  ],
+  "critical_code_review_comments": [
+    "AppShell.handleLogout 'nav then setTimeout(logout, 0)' is a fragile pattern that races with React Router rendering. Use window.location.replace('/') or change Protected's redirect target to '/'.",
+    "Protected only checks `!user` and redirects to /login. Combined with logout in any /app page, this is unavoidable. Centralise post-logout target as a constant.",
+    "NotificationCenter uses `if (!open) return null;` but its useEffect still depends on `open` — fine, but consider AbortController on the fetches in case the user navigates away while a slow appointments/records fetch is in flight.",
+    "AppShell.jsx has Toaster inside the layout component; if a route below ever throws and an ErrorBoundary unmounts the shell, toasts are lost. Move Toaster to top-level App.js."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "100% (22/22 — not re-run per scope)",
+    "frontend": "~93% (12/13 critical flows pass; logout redirect target still wrong)"
+  },
+  "test_credentials": "demo@health-id.in / Test@1234",
+  "seed_data_creation": "Added one TEST_UI_Record (lab_report, txt) and one TEST appointment under the demo account during the run. Demo account already had pre-existing TEST_* allergies/conditions/medication and a couple of appointments from iteration 1.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend was untouched and still green. Only one functional regression remained: logout target. After main agent applies the one-line fix in App.js (change Protected fallback from /login to /), re-run only the logout flow (login -> click [data-testid=logout-btn] -> assert URL == 'https://health-passport-10.preview.emergentagent.com/' and [data-testid=landing-getstarted] visible). Sonner toast assertions: use selector '[data-sonner-toast]' (text 'Profile saved' / 'Record uploaded'). AI msg testids are 'msg-user' and 'msg-assistant' (NOT 'ai-msg-*'). Appointment row testids are 'apt-{id}' (NOT 'apt-row-{id}').",
+  "rca of the issue": "Logout redirect bug: AppShell.handleLogout calls `nav('/', { replace: true })` followed by `setTimeout(logout, 0)`. React Router schedules the nav update; before the actual unmount of the /app subtree happens, the setTimeout fires logout() which sets user=null in AuthContext. The currently-mounted Protected wrapper at /app then re-renders and returns `<Navigate to='/login' replace />` (App.js line 19). React Router treats the latest Navigate as the winner, so the URL ends up at /login. Two clean fixes: (1) change Protected's fallback to '/'; (2) use window.location.replace('/') in handleLogout to force a full reload before user state mutation propagates. Recommended (1) — it keeps SPA behaviour and is one character of code."
+}
