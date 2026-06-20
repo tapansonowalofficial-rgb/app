@@ -20,7 +20,7 @@ export default function AppShell({ children }) {
     { to: "/app/emergency", label: t.emergency, icon: ShieldAlert, tid: "nav-emergency" },
   ];
 
-  const handleLogout = () => { logout(); nav("/"); };
+  const handleLogout = () => { nav("/", { replace: true }); setTimeout(logout, 0); };
 
   return (
     <div className="min-h-screen bg-background flex">
