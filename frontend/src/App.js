@@ -16,7 +16,7 @@ import Emergency from "@/pages/Emergency";
 function Protected({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="min-h-screen grid place-items-center text-muted-foreground">…</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/" replace />;
   return <AppShell>{children}</AppShell>;
 }
 
