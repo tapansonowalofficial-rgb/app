@@ -16,7 +16,7 @@ export function SkeletonText({ lines = 3 }) {
   return (
     <div className="space-y-2">
       {Array.from({ length: lines }).map((_, i) => (
-        <Skeleton key={i} h="0.7rem" className={i === lines - 1 ? "w-2/3" : "w-full"} />
+        <Skeleton key={`skel-text-${i}`} h="0.7rem" className={i === lines - 1 ? "w-2/3" : "w-full"} />
       ))}
     </div>
   );

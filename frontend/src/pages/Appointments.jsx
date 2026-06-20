@@ -62,7 +62,7 @@ export default function Appointments() {
       <div className="glass rounded-2xl">
         {items === null ? (
           <div className="p-4 space-y-2">
-            {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} h="3.5rem" rounded="rounded-xl" />)}
+            {Array.from({ length: 3 }).map((_, i) => <Skeleton key={`apt-skel-${i}`} h="3.5rem" rounded="rounded-xl" />)}
           </div>
         ) : items.length === 0 ? (
           <div data-testid="apt-empty">

@@ -27,7 +27,7 @@ export default function HealthTimeline({ limit = 5, showAllLink = true, compact 
   if (items === null) {
     return (
       <div className="space-y-3">
-        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} h="3rem" rounded="rounded-xl" />)}
+        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={`tl-skel-${i}`} h="3rem" rounded="rounded-xl" />)}
       </div>
     );
   }

@@ -14,6 +14,7 @@ const CATS = [
   { v: "imaging", k: "imaging" },
   { v: "other", k: "other" },
 ];
+const UPLOAD_CATS = CATS.filter((c) => c.v !== "all");
 
 export default function Records() {
   const { lang } = useAuth();
@@ -83,7 +84,7 @@ export default function Records() {
           <FormField label={t.title}><input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required data-testid="up-title" className="input-dark" /></FormField>
           <FormField label={t.category}>
             <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} data-testid="up-cat" className="input-dark">
-              {CATS.filter((c) => c.v !== "all").map((c) => <option key={c.v} value={c.v} className="bg-[#0a1020]">{t[c.k]}</option>)}
+              {UPLOAD_CATS.map((c) => <option key={c.v} value={c.v} className="bg-[#0a1020]">{t[c.k]}</option>)}
             </select>
           </FormField>
           <FormField label={t.recordDate}><input type="date" value={form.record_date} onChange={(e) => setForm({ ...form, record_date: e.target.value })} data-testid="up-date" className="input-dark" /></FormField>
@@ -116,7 +117,7 @@ export default function Records() {
       <div className="glass rounded-2xl overflow-hidden">
         {items === null ? (
           <div className="p-4 space-y-2">
-            {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} h="3rem" rounded="rounded-xl" />)}
+            {Array.from({ length: 4 }).map((_, i) => <Skeleton key={`rec-skel-${i}`} h="3rem" rounded="rounded-xl" />)}
           </div>
         ) : items.length === 0 ? (
           <div data-testid="rec-empty">
