@@ -7,7 +7,7 @@ export default function MedicationWidget({ profile = {} }) {
   const meds = (profile.medications || []).slice(0, 4);
   const times = ["08:00", "13:30", "21:00", "08:00"];
   return (
-    <div className="relative rounded-2xl border border-cyan-400/25 bg-gradient-to-br from-cyan-500/[0.08] to-transparent p-5 overflow-hidden">
+    <div className="relative rounded-2xl border border-cyan-400/25 bg-gradient-to-br from-cyan-500/[0.08] to-transparent p-5 overflow-hidden" data-testid="med-widget">
       <div className="absolute -bottom-10 -left-10 h-32 w-32 rounded-full bg-cyan-500/20 blur-3xl pointer-events-none" />
       <div className="relative flex items-start gap-3">
         <div className="h-10 w-10 rounded-lg bg-cyan-500/15 border border-cyan-400/30 grid place-items-center">

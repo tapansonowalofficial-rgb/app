@@ -23,7 +23,7 @@ export default function VitalsRing({ profile = 0, records = 0, ai = 0, size = 22
   );
 
   return (
-    <div className="relative" style={{ width: size, height: size }} aria-label={`Profile ${profile}% complete, ${records} records, ${ai} AI interactions`}>
+    <div className="relative" style={{ width: size, height: size }} aria-label={`Profile ${profile}% complete, ${records} records, ${ai} AI interactions`} data-testid="vitals-ring">
       <svg width={size} height={size} role="img" aria-hidden="true">
         <defs>
           <linearGradient id="grad-em" x1="0" x2="1" y1="0" y2="1">
@@ -49,7 +49,7 @@ export default function VitalsRing({ profile = 0, records = 0, ai = 0, size = 22
       <div className="absolute inset-0 grid place-items-center text-center">
         <div>
           <div className="text-[10px] uppercase tracking-widest text-white/55">Health Score</div>
-          <div className="font-display text-4xl mt-0.5">{profile}<span className="text-white/40 text-xl">%</span></div>
+          <div className="font-display text-4xl mt-0.5" data-testid="health-score">{profile}<span className="text-white/40 text-xl">%</span></div>
           <div className="text-[11px] text-white/55 mt-1">Profile complete</div>
         </div>
       </div>

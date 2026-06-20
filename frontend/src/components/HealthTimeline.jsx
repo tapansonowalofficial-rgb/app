@@ -44,7 +44,7 @@ export default function HealthTimeline({ limit = 5, showAllLink = true, compact 
         {list.map((it, i) => {
           const Icon = ICONS[it.type] || History;
           return (
-            <li key={`${it.type}-${it.ref_id || i}`} className="relative flex items-start gap-4 fade-up" style={{ animationDelay: `${i * 60}ms` }}>
+            <li key={`${it.type}-${it.ref_id || i}`} data-testid={`tl-item-${i}`} className="relative flex items-start gap-4 fade-up" style={{ animationDelay: `${i * 60}ms` }}>
               <div className={`relative z-10 h-9 w-9 rounded-full border grid place-items-center ${TONE_CLS[TONES[it.type]]}`}>
                 <Icon className="h-4 w-4" strokeWidth={1.6} />
               </div>

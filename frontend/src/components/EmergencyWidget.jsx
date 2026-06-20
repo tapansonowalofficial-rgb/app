@@ -8,7 +8,7 @@ export default function EmergencyWidget({ profile = {} }) {
   const ecName = profile.emergency_contact_name;
   const ecPhone = profile.emergency_contact_phone;
   return (
-    <div className="relative rounded-2xl border border-red-400/25 bg-gradient-to-br from-red-500/[0.08] to-transparent p-5 overflow-hidden">
+    <div className="relative rounded-2xl border border-red-400/25 bg-gradient-to-br from-red-500/[0.08] to-transparent p-5 overflow-hidden" data-testid="emg-widget">
       <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full bg-red-500/20 blur-3xl pointer-events-none" />
       <div className="relative flex items-start gap-3">
         <div className="h-10 w-10 rounded-lg bg-red-500/15 border border-red-400/30 grid place-items-center">
