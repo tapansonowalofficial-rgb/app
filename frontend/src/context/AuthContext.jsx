@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 
 const AuthContext = createContext(null);
@@ -39,8 +39,13 @@ export function AuthProvider({ children }) {
     localStorage.setItem("hid_lang", l);
   };
 
+  const value = useMemo(
+    () => ({ user, loading, login, signup, logout, lang, changeLang }),
+    [user, loading, lang]
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, signup, logout, lang, changeLang }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 
@@ -24,8 +24,13 @@ export function MemberProvider({ children }) {
     ? (user?.full_name?.split(" ")[0] || "Myself")
     : (members.find((m) => m.id === active)?.full_name?.split(" ")[0] || "Member");
 
+  const value = useMemo(
+    () => ({ active, setActive, members, activeLabel }),
+    [active, members, activeLabel]
+  );
+
   return (
-    <MemberContext.Provider value={{ active, setActive, members, activeLabel }}>
+    <MemberContext.Provider value={value}>
       {children}
     </MemberContext.Provider>
   );
