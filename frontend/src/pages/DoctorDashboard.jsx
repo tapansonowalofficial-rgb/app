@@ -12,7 +12,19 @@ export default function DoctorDashboard() {
   const [open, setOpen] = useState(false);
 
   const load = () => api.get("/doctor/patients").then((r) => setItems(r.data)).catch(() => setItems([]));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    const onFocus = () => load();
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    const interval = setInterval(load, 30000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(interval);
+    };
+  }, []);
 
   const request = async (e) => {
     e.preventDefault();

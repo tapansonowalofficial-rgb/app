@@ -59,6 +59,7 @@ class DoctorProfileReq(BaseModel):
     hospital: Optional[str] = ""
     phone: Optional[str] = ""
     bio: Optional[str] = ""
+    license_doc_url: Optional[str] = ""
 
 
 class ConsentRequestReq(BaseModel):
@@ -78,6 +79,12 @@ class PrescriptionReq(BaseModel):
     diagnosis: Optional[str] = ""
     advice: Optional[str] = ""
     follow_up: Optional[str] = ""
+    member_id: Optional[str] = None  # if treating a family member of the patient
+
+
+class AdminReviewReq(BaseModel):
+    approve: bool
+    reason: Optional[str] = ""
 
 
 class LoginReq(BaseModel):
@@ -203,6 +210,7 @@ async def signup(req: SignupReq):
         raise HTTPException(status_code=400, detail="Email already registered")
     user_id = str(uuid.uuid4())
     role = req.role if req.role in ("patient", "doctor") else "patient"
+    doctor_status = "pending" if role == "doctor" else None
     user = {
         "id": user_id,
         "email": req.email.lower(),
@@ -210,8 +218,14 @@ async def signup(req: SignupReq):
         "password_hash": hash_password(req.password),
         "language": req.language or "en",
         "role": role,
+        "doctor_status": doctor_status,
         "created_at": utcnow_iso(),
     }
+    # Auto-promote ADMIN_EMAIL to admin role
+    admin_email = os.environ.get("ADMIN_EMAIL", "").lower()
+    if admin_email and user["email"] == admin_email:
+        user["role"] = "admin"
+        user["doctor_status"] = None
     await db.users.insert_one(user)
     if role == "patient":
         # init empty profile
@@ -234,7 +248,7 @@ async def signup(req: SignupReq):
     token = make_token(user_id, req.email.lower())
     return {
         "token": token,
-        "user": {"id": user_id, "email": req.email.lower(), "full_name": req.full_name, "language": req.language, "role": role},
+        "user": {"id": user_id, "email": req.email.lower(), "full_name": req.full_name, "language": req.language, "role": user["role"], "doctor_status": user.get("doctor_status")},
     }
 
 
@@ -252,6 +266,7 @@ async def login(req: LoginReq):
             "full_name": user.get("full_name", ""),
             "language": user.get("language", "en"),
             "role": user.get("role", "patient"),
+            "doctor_status": user.get("doctor_status"),
         },
     }
 
@@ -703,7 +718,7 @@ async def request_password_reset(req: RequestResetReq) -> dict:
     user = await db.users.find_one({"email": req.email.lower()})
     dev_mode = os.environ.get("DEV_MODE", "").lower() == "true"
     if not user:
-        return {"ok": True, "expires_at": fake_expires}
+        return {"ok": True, "expires_at": fake_expires, "email_sent": False}
     token = secrets.token_urlsafe(24)
     expires = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
     await db.password_resets.insert_one({
@@ -717,7 +732,14 @@ async def request_password_reset(req: RequestResetReq) -> dict:
     base = _frontend_url()
     reset_url = f"{base}/reset?token={token}" if base else f"/reset?token={token}"
     logger.info(f"[password-reset] {req.email} -> {reset_url}")
-    response = {"ok": True, "expires_at": expires}
+    # Try to send via SendGrid (no-op if not configured)
+    subject, html, plain = password_reset_email(user.get("full_name", ""), reset_url)
+    try:
+        sent = await send_email(user["email"], subject, html, plain)
+    except Exception as e:
+        logger.exception(f"reset email failed: {e}")
+        sent = False
+    response = {"ok": True, "expires_at": expires, "email_sent": sent}
     if dev_mode:
         response["reset_url"] = reset_url
     return response
@@ -750,6 +772,13 @@ def _require_role(user: dict, role: str):
         raise HTTPException(status_code=403, detail=f"{role.title()} access only")
 
 
+def _require_approved_doctor(user: dict):
+    _require_role(user, "doctor")
+    status = user.get("doctor_status")
+    if status and status != "approved":
+        raise HTTPException(status_code=403, detail=f"Doctor account is {status}. Awaiting admin verification.")
+
+
 @api_router.get("/doctor/profile")
 async def get_doctor_profile(user=Depends(get_current_user)) -> dict:
     _require_role(user, "doctor")
@@ -773,7 +802,7 @@ async def update_doctor_profile(payload: DoctorProfileReq, user=Depends(get_curr
 
 @api_router.post("/consent/request")
 async def request_consent(payload: ConsentRequestReq, user=Depends(get_current_user)) -> dict:
-    _require_role(user, "doctor")
+    _require_approved_doctor(user)
     patient = None
     if payload.share_id:
         patient = await db.users.find_one({"emergency_share_id": payload.share_id})
@@ -852,7 +881,7 @@ async def _ensure_consent(doctor_user_id: str, patient_user_id: str) -> dict:
 
 @api_router.get("/doctor/patients")
 async def list_doctor_patients(user=Depends(get_current_user)) -> List[dict]:
-    _require_role(user, "doctor")
+    _require_approved_doctor(user)
     cursor = db.consents.find(
         {"doctor_user_id": user["id"], "status": {"$in": ["pending", "approved"]}}, {"_id": 0}
     ).sort("requested_at", -1)
@@ -861,7 +890,7 @@ async def list_doctor_patients(user=Depends(get_current_user)) -> List[dict]:
 
 @api_router.get("/doctor/patient/{patient_user_id}")
 async def doctor_view_patient(patient_user_id: str, user=Depends(get_current_user)) -> dict:
-    _require_role(user, "doctor")
+    _require_approved_doctor(user)
     await _ensure_consent(user["id"], patient_user_id)
     patient = await db.users.find_one({"id": patient_user_id}, {"_id": 0, "password_hash": 0})
     if not patient:
@@ -882,8 +911,13 @@ async def doctor_view_patient(patient_user_id: str, user=Depends(get_current_use
 
 @api_router.post("/doctor/prescriptions")
 async def create_prescription(payload: PrescriptionReq, user=Depends(get_current_user)) -> dict:
-    _require_role(user, "doctor")
+    _require_approved_doctor(user)
     await _ensure_consent(user["id"], payload.patient_user_id)
+    # If member_id provided, validate it belongs to the patient
+    if payload.member_id:
+        owned = await db.family_members.find_one({"id": payload.member_id, "owner_id": payload.patient_user_id})
+        if not owned:
+            raise HTTPException(status_code=400, detail="Invalid member_id for this patient")
     rec_id = str(uuid.uuid4())
     rx_text = "\n".join([
         f"Diagnosis: {payload.diagnosis or '—'}",
@@ -897,7 +931,7 @@ async def create_prescription(payload: PrescriptionReq, user=Depends(get_current
     doc = {
         "id": rec_id,
         "user_id": payload.patient_user_id,
-        "member_id": None,
+        "member_id": payload.member_id,
         "title": f"e-Prescription by Dr. {user.get('full_name', '')}",
         "category": "prescription",
         "notes": payload.diagnosis or "",
@@ -917,9 +951,58 @@ async def create_prescription(payload: PrescriptionReq, user=Depends(get_current
 @api_router.get("/doctor/prescriptions")
 async def list_my_prescriptions(user=Depends(get_current_user)) -> List[dict]:
     """Doctor sees prescriptions they've issued."""
-    _require_role(user, "doctor")
+    _require_approved_doctor(user)
     cursor = db.records.find({"issued_by_doctor_id": user["id"]}, {"_id": 0, "data_b64": 0}).sort("created_at", -1)
     return await cursor.to_list(200)
+
+
+@api_router.get("/doctor/patient/{patient_user_id}/members")
+async def doctor_list_patient_members(patient_user_id: str, user=Depends(get_current_user)) -> List[dict]:
+    _require_approved_doctor(user)
+    await _ensure_consent(user["id"], patient_user_id)
+    cursor = db.family_members.find({"owner_id": patient_user_id}, {"_id": 0}).sort("created_at", 1)
+    return await cursor.to_list(50)
+
+
+# ───────── Admin: doctor verification ─────────
+def _require_admin(user: dict):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+
+
+@api_router.get("/admin/doctors")
+async def admin_list_doctors(user=Depends(get_current_user), status: Optional[str] = None) -> List[dict]:
+    _require_admin(user)
+    query = {"role": "doctor"}
+    if status:
+        query["doctor_status"] = status
+    cursor = db.users.find(query, {"_id": 0, "password_hash": 0}).sort("created_at", -1)
+    users = await cursor.to_list(200)
+    # Attach doctor profile details
+    out = []
+    for u in users:
+        d = await db.doctors.find_one({"user_id": u["id"]}, {"_id": 0}) or {}
+        out.append({**u, "doctor_profile": d})
+    return out
+
+
+@api_router.post("/admin/doctors/{doctor_user_id}/review")
+async def admin_review_doctor(doctor_user_id: str, payload: AdminReviewReq, user=Depends(get_current_user)) -> dict:
+    _require_admin(user)
+    target = await db.users.find_one({"id": doctor_user_id, "role": "doctor"})
+    if not target:
+        raise HTTPException(status_code=404, detail="Doctor not found")
+    new_status = "approved" if payload.approve else "rejected"
+    await db.users.update_one(
+        {"id": doctor_user_id},
+        {"$set": {
+            "doctor_status": new_status,
+            "reviewed_by": user["id"],
+            "reviewed_at": utcnow_iso(),
+            "rejection_reason": payload.reason if not payload.approve else "",
+        }},
+    )
+    return {"ok": True, "doctor_status": new_status}
 
 
 app.include_router(api_router)
@@ -940,6 +1023,13 @@ async def _ensure_indexes():
         await db.password_resets.create_index("expires_at", expireAfterSeconds=0)
     except Exception as e:  # pragma: no cover - non-fatal
         logger.warning(f"Index creation skipped: {e}")
+    # Bootstrap admin role for ADMIN_EMAIL if user exists
+    admin_email = os.environ.get("ADMIN_EMAIL", "").lower()
+    if admin_email:
+        await db.users.update_one(
+            {"email": admin_email},
+            {"$set": {"role": "admin", "doctor_status": None}},
+        )
 
 
 @app.on_event("shutdown")

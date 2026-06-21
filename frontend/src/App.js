@@ -22,12 +22,14 @@ import Consents from "@/pages/Consents";
 import DoctorShell from "@/components/DoctorShell";
 import DoctorDashboard from "@/pages/DoctorDashboard";
 import DoctorPatient from "@/pages/DoctorPatient";
+import AdminDashboard from "@/pages/AdminDashboard";
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="min-h-screen grid place-items-center text-white/55">…</div>;
   if (!user) return <Navigate to="/" replace />;
   if (user.role === "doctor") return <Navigate to="/doctor" replace />;
+  if (user.role === "admin") return <Navigate to="/admin" replace />;
   return <AppShell>{children}</AppShell>;
 }
 
@@ -37,6 +39,14 @@ function DoctorOnly({ children }) {
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== "doctor") return <Navigate to="/app" replace />;
   return <DoctorShell>{children}</DoctorShell>;
+}
+
+function AdminOnly({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="min-h-screen grid place-items-center text-white/55">…</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== "admin") return <Navigate to="/" replace />;
+  return children;
 }
 
 export default function App() {
@@ -63,6 +73,7 @@ export default function App() {
             <Route path="/app/consents" element={<Protected><Consents /></Protected>} />
             <Route path="/doctor" element={<DoctorOnly><DoctorDashboard /></DoctorOnly>} />
             <Route path="/doctor/patient/:patientId" element={<DoctorOnly><DoctorPatient /></DoctorOnly>} />
+            <Route path="/admin" element={<AdminOnly><AdminDashboard /></AdminOnly>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </MemberProvider>

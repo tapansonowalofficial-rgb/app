@@ -8,7 +8,19 @@ import EmptyState from "@/components/EmptyState";
 export default function Consents() {
   const [items, setItems] = useState(null);
   const load = () => api.get("/consent/incoming").then((r) => setItems(r.data)).catch(() => setItems([]));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    const onFocus = () => load();
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    const interval = setInterval(load, 30000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(interval);
+    };
+  }, []);
 
   const respond = async (c, approve) => {
     try {

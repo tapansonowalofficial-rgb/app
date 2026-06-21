@@ -8,12 +8,16 @@ import { Skeleton } from "@/components/Skeleton";
 export default function DoctorPatient() {
   const { patientId } = useParams();
   const [data, setData] = useState(null);
+  const [members, setMembers] = useState([]);
   const [open, setOpen] = useState(false);
-  const [rx, setRx] = useState({ diagnosis: "", medications: "", advice: "", follow_up: "" });
+  const [rx, setRx] = useState({ diagnosis: "", medications: "", advice: "", follow_up: "", member_id: "self" });
   const [saving, setSaving] = useState(false);
 
   const load = () => api.get(`/doctor/patient/${patientId}`).then((r) => setData(r.data));
-  useEffect(() => { load(); }, [patientId]);  // eslint-disable-line
+  useEffect(() => {
+    load();
+    api.get(`/doctor/patient/${patientId}/members`).then((r) => setMembers(r.data)).catch(() => {});
+  }, [patientId]);  // eslint-disable-line
 
   const submit = async (e) => {
     e.preventDefault();
@@ -25,10 +29,11 @@ export default function DoctorPatient() {
         patient_user_id: patientId,
         medications: meds,
         diagnosis: rx.diagnosis, advice: rx.advice, follow_up: rx.follow_up,
+        member_id: rx.member_id === "self" ? null : rx.member_id,
       });
       toast.success("Prescription saved to patient vault");
       setOpen(false);
-      setRx({ diagnosis: "", medications: "", advice: "", follow_up: "" });
+      setRx({ diagnosis: "", medications: "", advice: "", follow_up: "", member_id: "self" });
       load();
     } catch (err) { toast.error(err?.response?.data?.detail || "Failed"); }
     finally { setSaving(false); }
@@ -117,6 +122,14 @@ export default function DoctorPatient() {
               <button type="button" onClick={() => setOpen(false)} aria-label="Close" data-testid="rx-close"><X className="h-5 w-5 text-white/55" /></button>
             </div>
             <Field label="Diagnosis" v={rx.diagnosis} on={(v) => setRx({ ...rx, diagnosis: v })} tid="rx-diagnosis" />
+            <label className="block">
+              <span className="block text-xs uppercase tracking-widest text-white/55 mb-1.5">For</span>
+              <select value={rx.member_id} onChange={(e) => setRx({ ...rx, member_id: e.target.value })}
+                data-testid="rx-member" className="input-dark">
+                <option value="self" className="bg-[#0a1020]">{data.patient.full_name} (self)</option>
+                {members.map((m) => <option key={m.id} value={m.id} className="bg-[#0a1020]">{m.full_name} · {m.relation || "Family"}</option>)}
+              </select>
+            </label>
             <label className="block">
               <span className="block text-xs uppercase tracking-widest text-white/55 mb-1.5">Medications (one per line)</span>
               <textarea rows={4} required value={rx.medications} onChange={(e) => setRx({ ...rx, medications: e.target.value })}

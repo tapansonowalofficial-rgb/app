@@ -9,12 +9,9 @@ export function AuthProvider({ children }) {
   const [lang, setLang] = useState(localStorage.getItem("hid_lang") || "en");
 
   useEffect(() => {
-    const token = localStorage.getItem("hid_token");
-    if (!token) { setLoading(false); return; }
-    api.get("/auth/me")
-      .then((r) => setUser(r.data))
-      .catch(() => { localStorage.removeItem("hid_token"); })
-      .finally(() => setLoading(false));
+    const t = localStorage.getItem("hid_token");
+    if (!t) { setLoading(false); return; }
+    api.get("/auth/me").then((r) => setUser(r.data)).catch(() => localStorage.removeItem("hid_token")).finally(() => setLoading(false));
   }, []);
 
   const login = async (email, password) => {
