@@ -1,0 +1,78 @@
+{
+  "summary": "Iteration 6 backend + frontend testing complete. All 5 new features validated end-to-end on live preview URL. Discovered & fixed 1 CRITICAL server bug (missing import of send_email/password_reset_email in server.py caused /api/auth/request-reset to 500 for existing users — 100% failure rate). After fix: 14/14 new iteration_6 pytest cases PASS + 58/61 regression PASS = 72/75 total. The 3 regression failures are pre-existing test-assertion drift caused by intentional Iteration 6 behavior changes (response shape of /auth/request-reset now uniformly returns expires_at for anti-enumeration; brand-new doctors are now pending by default so old consent-lifecycle test needs an admin-approve step). All 5 iteration-6 features work correctly at both API and UI layers.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "/api/auth/request-reset",
+        "issue": "NameError: send_email / password_reset_email not defined — imports were missing from server.py despite being used at lines 736-738. Every reset request for a KNOWN email returned HTTP 500. FIXED by testing agent (added `from email_service import send_email, password_reset_email` after line 19).",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "/api/auth/request-reset",
+        "issue": "Response shape drift breaks 2 old assertions: test_v3_features.TestPasswordReset.test_request_reset_unknown_email_returns_ok_no_url and test_v4_features.TestRequestResetDevMode.test_unknown_email_anti_enumeration_ok_no_404. New shape {ok, expires_at, email_sent:false} for unknown email is INTENTIONAL (anti-enumeration hardening from iter 5 optional feedback) but pre-existing tests still expect strict {ok:true}. Update old test assertions to match new equalised shape."
+      },
+      {
+        "endpoint": "/api/consent/request",
+        "issue": "test_v4_features.TestConsentFlow.test_full_request_approve_revoke_cycle now fails because iteration 6 introduced doctor_status='pending' for fresh doctor signups. Test needs an admin-approve step after creating TEST_doc_* users before the consent request. Expected behavior — test needs update, product is correct."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Doctor portal (pending state)",
+        "issues": ["Freshly-signed-up pending doctors see the same Patients dashboard UI as approved doctors — there is no permanent banner or dedicated 'awaiting verification' screen. Pending status is only surfaced as a toast AFTER the doctor clicks Request access. Consider a persistent banner/empty-state so users understand their account state without needing to trigger an action first. (Functional gate works correctly, this is UX polish only.)"]
+      }
+    ]
+  },
+  "backend_coverage": {
+    "admin_doctor_review": "GET /api/admin/doctors returns list scoped to role=doctor with doctor_profile attached, supports ?status=pending|approved|rejected filter. Non-admin (patient AND doctor) hit 403. POST /api/admin/doctors/{id}/review with {approve:true} sets doctor_status='approved' and returns {ok:true, doctor_status:'approved'}. {approve:false, reason:'...'} sets doctor_status='rejected' and stores rejection_reason (verified via re-fetch of ?status=rejected). Unknown doctor_user_id → 404. Non-admin review → 403.",
+    "doctor_pending_gate": "Fresh /api/auth/signup with role='doctor' returns user.doctor_status='pending'. All 4 protected endpoints (/consent/request, /doctor/patients, /doctor/prescriptions POST, /doctor/patient/{id}/members) return 403 with detail 'Doctor account is pending. Awaiting admin verification.' After admin approve → same endpoints return 200. After admin reject → same endpoints still return 403.",
+    "member_scoped_rx": "POST /api/doctor/prescriptions with valid member_id belonging to the patient persists member_id on the record; patient GET /api/records?member_id=<mid> returns it, ?member_id=self does NOT. member_id belonging to different patient (or random UUID) → 400.",
+    "sendgrid_fallback": "SENDGRID_API_KEY and SENDER_EMAIL both empty. POST /api/auth/request-reset for known patient email returns HTTP 200 with {ok:true, expires_at, email_sent:false, reset_url:'.../reset?token=...'}. Backend logs show '[email-stub] would send to=... subject=Reset your Health-ID password' at INFO level (NOT exception). Unknown email returns HTTP 200 with anti-enumeration shape (no reset_url). Zero crashes across 5 back-to-back invocations."
+  },
+  "frontend_coverage": {
+    "admin_dashboard": "admin@health-id.in / Admin@1234 logs in and routes to /admin. admin-page, admin-tab-pending, admin-tab-approved, admin-tab-rejected all present. Pending tab renders admin-doc-{uid} cards (5 during test). admin-approve-{uid} works — clicking moved doctor to approved tab (approved count went from 3 to 4). Rejected tab shows previously rejected doctors. admin-logout works and returns to /login.",
+    "doctor_pending_ux": "Fresh signup via /doctor-signup (auth-doctor-link on /login) creates a doctor and auto-redirects to /doctor. doctor-dashboard renders. Clicking Request access → filling doc-req-email/doc-req-purpose → doc-req-submit surfaces a toast 'Doctor account is pending. Awaiting admin verification.' — graceful, no white screen crash.",
+    "patient_consents_focus_poll": "demo@health-id.in / Test@1234 → /app → onboarding dismissed → nav-consents → consents-page renders 3 seeded consent cards (Dr. Pending Doc pending, Dr. Lifecycle Doc revoked, Dr. Mehta approved). Simulated window blur+focus event triggers re-fetch (verified by monitoring — card count and identities preserved, no error thrown).",
+    "patient_regression": "Patient dashboard renders, nav-records loads records page, member switcher visible, sidebar & language switcher work."
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_v6_features.py",
+    "/app/test_reports/pytest/v6_results.xml",
+    "/app/test_reports/pytest/regression_results.xml"
+  ],
+  "action_items": [
+    "Update /app/backend/tests/test_v3_features.py::test_request_reset_unknown_email_returns_ok_no_url to accept new anti-enumeration shape (assert 'reset_url' not in body, but allow expires_at & email_sent keys).",
+    "Update /app/backend/tests/test_v4_features.py::test_unknown_email_anti_enumeration_ok_no_404 to same new shape.",
+    "Update /app/backend/tests/test_v4_features.py::test_full_request_approve_revoke_cycle to admin-approve the newly-signed-up TEST_doc_* user before attempting /consent/request (or seed the doctor with doctor_status='approved' at DB level during fixture setup).",
+    "OPTIONAL UX: Add a persistent 'Awaiting admin verification' banner or empty-state screen on /doctor for users with doctor_status ∈ (pending, rejected) instead of relying on action-triggered toast.",
+    "OPTIONAL: doctor_status stored on the users collection could be denormalized into /auth/me response so the frontend can render the banner without a separate API call (already returned in login response — extend /auth/me too)."
+  ],
+  "critical_code_review_comments": [
+    "server.py used password_reset_email and send_email without importing them — a NameError bomb. Reveals that the iteration-6 SendGrid feature was NEVER exercised in the previous session before shipping (main agent's own admission in the task brief matched — 'coded but never tested'). Testing agent has now added the import and verified the fallback path.",
+    "email_service.send_email correctly returns False and logs '[email-stub]' when SENDGRID_API_KEY or SENDER_EMAIL is empty; it does NOT raise. Well-designed.",
+    "/api/admin/doctors leaks nothing sensitive (password_hash is projected out, no _id). Good.",
+    "/api/admin/doctors/{id}/review does not validate that payload.approve is present as a bool if key is missing — Pydantic model AdminReviewReq has approve: bool (required), so missing field returns 422. Good.",
+    "AdminDashboard.jsx already handles all data-testids listed in the task brief. Verified in Playwright test.",
+    "Doctor pending users can still hit /api/doctor/profile (GET & PUT) because _require_role is called there, not _require_approved_doctor. This is intentional (a pending doctor can still fill their profile while awaiting review), but worth documenting in the spec."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (ADDED import for send_email, password_reset_email at line 21)",
+    "/app/backend/tests/test_v6_features.py (NEW — 14 pytest cases covering admin doctor list/filter/approve/reject, doctor pending gate on 4 endpoints, gate lifted post-approve, member-scoped Rx persistence & scoping, bad-member-id rejection, SendGrid fallback dev-mode returns reset_url)"
+  ],
+  "success_rate": {
+    "backend": "97% (72/75 total: 14/14 new iter6 + 58/61 regression; 3 regression failures are pre-existing tests needing assertion updates to match iter6 intentional behavior — not product bugs)",
+    "frontend": "100% (admin dashboard, doctor pending UX, patient consents focus-poll, patient regression all verified)"
+  },
+  "test_credentials": "Verified: demo@health-id.in / Test@1234 (patient), doc@health-id.in / Doc@1234 (approved doctor), admin@health-id.in / Admin@1234 (auto-promoted admin via ADMIN_EMAIL bootstrap on startup). Per-run pending doctors: pending-doc-<ts>@health-id.in / Doc@1234 (created fresh via /api/auth/signup, doctor_status='pending' by default).",
+  "seed_data_creation": "Each test_v6_features test creates and self-manages its own doctor signups + prescriptions. Left-over data in DB after run: several pending-doc-* users (approved/rejected during their respective tests — traceable, non-destructive to demo/doc/admin seed accounts). demo@health-id.in vault gained 1 member-scoped e-Rx during test which was then deleted by cleanup step in test_rx_persists_member_id_and_scoping.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Iteration 6 features are LIVE and WORKING end-to-end. server.py:21 now imports email_service. If main agent updates the 3 stale test assertions (see action_items 1-3), full regression should return to 75/75 green. AdminDashboard, doctor pending gate, member-scoped Rx, and SendGrid fallback all validated. data-testids for admin flow: admin-page, admin-tab-{pending|approved|rejected}, admin-doc-{uid}, admin-approve-{uid}, admin-reject-{uid}, admin-reason-{uid}, admin-reject-confirm-{uid}, admin-logout. Doctor pending state currently only surfaces via toast after action — persistent banner is a suggested UX improvement, not a bug.",
+  "rca of the issue": "ROOT CAUSE (Critical Bug #1): server.py referenced password_reset_email() at line 736 and send_email() at line 738 but never imported them from email_service.py. Python's dynamic name resolution meant the module loaded fine (imports are only checked at call site) so backend startup succeeded and all other endpoints worked — the bug only manifested when /api/auth/request-reset was called with a known email (unknown emails hit the early-return at line 721 before reaching the crash). REPRODUCTION: curl -X POST $URL/api/auth/request-reset -d '{\"email\":\"demo@health-id.in\"}' → HTTP 500. Backend log shows 'NameError: name password_reset_email is not defined'. MITIGATION: Added `from email_service import send_email, password_reset_email` at server.py:21. Verified fix: same curl now returns HTTP 200 with reset_url, and '[email-stub] would send to=demo@health-id.in' at INFO level as designed."
+}
